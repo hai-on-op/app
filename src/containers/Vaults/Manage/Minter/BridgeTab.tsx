@@ -107,14 +107,7 @@ export function BridgeTab({ initialDirection }: { initialDirection?: BridgeDirec
     }, [bridgeAmount, sourceBalance?.formatted])
 
     // Check if we need approval
-    const needsApproval = approval.needsApproval && isValidAmount
-
-    // Clear input after successful bridge delivery
-    useEffect(() => {
-        if (activeTransaction?.status === 'delivered') {
-            setBridgeAmount('')
-        }
-    }, [activeTransaction?.status])
+    const needsApproval = approval.needsApproval && isValidAmount && !isBridging
 
     // Clear input when direction changes
     useEffect(() => {
@@ -142,10 +135,13 @@ export function BridgeTab({ initialDirection }: { initialDirection?: BridgeDirec
     // Handle bridge
     const handleBridge = async () => {
         if (!address || !amountWei || amountWei === '0') return
-        await bridge({
+        const txHash = await bridge({
             amount: amountWei,
             recipient: address,
         })
+        if (txHash) {
+            setBridgeAmount((draft) => (draft === bridgeAmount ? '' : draft))
+        }
     }
 
     // Get status icon
@@ -327,7 +323,7 @@ export function BridgeTab({ initialDirection }: { initialDirection?: BridgeDirec
                     </ValidationNotice>
                 )}
 
-                {validationError && (
+                {amountWei !== '0' && !isBridging && validationError && (
                     <ValidationNotice status={Status.NEGATIVE} background="white">
                         <Flex $align="center" $gap={8}>
                             <AlertCircle size={16} color="#ef4444" />

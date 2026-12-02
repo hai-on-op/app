@@ -41,6 +41,7 @@ export interface AeroV2Quote {
     nativeFeeWei: string
     tokenFeeWei: string
     approvals: AeroV2Approval[]
+    approvalBlockNumber?: number
     managerAddress?: string
     sourceMailbox?: string
     destinationChainId?: AeroV2ChainId
@@ -65,4 +66,6 @@ export interface AeroV2ApprovalResult {
     hash: string
     chainId: AeroV2ChainId
     kind: 'approval'
+    approval: AeroV2Approval
+    blockNumber: number
 }

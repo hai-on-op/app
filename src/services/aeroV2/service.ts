@@ -110,9 +110,13 @@ async function requiredErc20Approval(
     token: ethers.Contract,
     account: string,
     spender: string,
-    amount: BigNumber
+    amount: BigNumber,
+    blockTag: number | 'latest'
 ): Promise<AeroV2Approval[]> {
-    const [balance, allowance] = await Promise.all([token.balanceOf(account), token.allowance(account, spender)])
+    const [balance, allowance] = await Promise.all([
+        token.balanceOf(account),
+        token.allowance(account, spender, { blockTag }),
+    ])
     if (BigNumber.from(balance).lt(amount)) throw new Error('Insufficient token balance for this amount.')
     return BigNumber.from(allowance).lt(amount)
         ? [{ kind: 'erc20', tokenAddress: token.address, spender, amountWei: amount.toString() }]
@@ -164,12 +168,20 @@ export async function getAeroV2Nfts(
     )
 }
 
-export async function quoteAeroV2(request: AeroV2Action, account: string): Promise<AeroV2Quote> {
+export async function quoteAeroV2(
+    request: AeroV2Action,
+    account: string,
+    minimumApprovalBlock?: number
+): Promise<AeroV2Quote> {
     const action = normalizedAction(request)
     account = checkedAccount(account)
     const { config, wrapper, provider, manager } = await verifiedWrapper(action.chainId)
     const wrapperAddress = config.wrapperAddress!
     if (sameAddress(account, wrapperAddress)) throw new Error('The wrapper cannot receive this deposit.')
+    // Wallet receipts and application reads can come from different RPC nodes.
+    const approvalBlockNumber =
+        minimumApprovalBlock === undefined ? undefined : Math.max(minimumApprovalBlock, await provider.getBlockNumber())
+    const blockTag = approvalBlockNumber ?? 'latest'
     const quote: AeroV2Quote = {
         action,
         account,
@@ -179,6 +191,7 @@ export async function quoteAeroV2(request: AeroV2Action, account: string): Promi
         nativeFeeWei: '0',
         tokenFeeWei: '0',
         approvals: [],
+        approvalBlockNumber,
     }
 
     if (action.kind !== 'bridge') {
@@ -196,13 +209,13 @@ export async function quoteAeroV2(request: AeroV2Action, account: string): Promi
         const nft = new ethers.Contract(config.nftAddress!, SAERO_ABI, provider)
         if (!sameAddress(await nft.TOKEN(), config.underlyingAddress))
             throw new Error('Unexpected sAERO backing token.')
-        const approvedForAll = await nft.isApprovedForAll(account, wrapperAddress)
+        const approvedForAll = await nft.isApprovedForAll(account, wrapperAddress, { blockTag })
         let principal = BigNumber.from(0)
         for (const tokenId of action.tokenIds!) {
             const [owner, stake, approved] = await Promise.all([
                 nft.ownerOf(tokenId),
                 nft.staked(tokenId),
-                nft.getApproved(tokenId),
+                nft.getApproved(tokenId, { blockTag }),
             ])
             if (!sameAddress(owner, account)) throw new Error(`You do not own sAERO NFT #${tokenId}.`)
             const amount = BigNumber.from(stake.amount)
@@ -225,7 +238,8 @@ export async function quoteAeroV2(request: AeroV2Action, account: string): Promi
             new ethers.Contract(config.underlyingAddress, ERC20_ABI, provider),
             account,
             wrapperAddress,
-            amount
+            amount,
+            blockTag
         )
         return quote
     }
@@ -245,7 +259,8 @@ export async function quoteAeroV2(request: AeroV2Action, account: string): Promi
             new ethers.Contract(source.address, ERC20_ABI, provider),
             account,
             wrapperAddress,
-            amount
+            amount,
+            blockTag
         )
         return quote
     }
@@ -338,7 +353,7 @@ async function assertSigner(quote: AeroV2Quote, signer: Signer) {
 
 async function refreshedQuote(quote: AeroV2Quote, signer: Signer) {
     await assertSigner(quote, signer)
-    const fresh = await quoteAeroV2(quote.action, quote.account)
+    const fresh = await quoteAeroV2(quote.action, quote.account, quote.approvalBlockNumber)
     const reviewedFields = [
         'wrapperAddress',
         'inputWei',
@@ -390,7 +405,47 @@ export async function approveAeroV2(quote: AeroV2Quote, signer: Signer): Promise
         .approve(approval.spender, amountOrId, { gasLimit: gas.mul(120).div(100) })
     const receipt = await confirmedReceipt(transaction)
     verifyReceipt(receipt, fresh.account, approval.tokenAddress)
-    return { hash: receipt.transactionHash, chainId: fresh.action.chainId, kind: 'approval' }
+    return {
+        hash: receipt.transactionHash,
+        chainId: fresh.action.chainId,
+        kind: 'approval',
+        blockNumber: receipt.blockNumber,
+        approval,
+    }
+}
+
+export async function waitForAeroV2Approval(
+    quote: AeroV2Quote,
+    receipt: AeroV2ApprovalResult,
+    signal: AbortSignal
+): Promise<AeroV2Quote> {
+    const provider = getAeroV2Provider(receipt.chainId)
+    for (let attempt = 0; attempt < 10; attempt++) {
+        signal.throwIfAborted()
+        try {
+            if ((await provider.getBlockNumber()) >= receipt.blockNumber) {
+                const fresh = await quoteAeroV2(quote.action, quote.account, receipt.blockNumber)
+                const stillRequired = fresh.approvals.some(
+                    (item) =>
+                        item.kind === receipt.approval.kind &&
+                        sameAddress(item.tokenAddress, receipt.approval.tokenAddress) &&
+                        sameAddress(item.spender, receipt.approval.spender) &&
+                        item.tokenId === receipt.approval.tokenId
+                )
+                if (!stillRequired) return fresh
+            }
+        } catch (cause) {
+            // A replica may advertise the receipt height before it can serve state for that block.
+            const error = cause as { code?: string; message?: string }
+            if (
+                !['NETWORK_ERROR', 'SERVER_ERROR', 'TIMEOUT'].includes(error.code || '') &&
+                !/header not found|unknown block|block not found|missing trie node/i.test(error.message || '')
+            )
+                throw cause
+        }
+        if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
+    throw new Error('Your approval is confirmed. Refresh the quote to check again.')
 }
 
 export async function executeAeroV2(quote: AeroV2Quote, signer: Signer): Promise<AeroV2TransactionResult> {

@@ -68,6 +68,7 @@ export function AeroV2Panel({ onLegacyBridge, initialMode = 'mint', initialSourc
         quoteLoading,
         error,
         isApproving,
+        isSyncingApproval,
         isExecuting,
         approve,
         execute,
@@ -79,7 +80,7 @@ export function AeroV2Panel({ onLegacyBridge, initialMode = 'mint', initialSourc
         nftsError,
     } = useAeroV2(action)
 
-    const busy = isApproving || isExecuting
+    const busy = isApproving || isSyncingApproval || isExecuting
     const onCorrectChain = chainId === sourceChainId
     const needsApproval = mode !== 'bridge' && Boolean(quote?.approvals.length)
     const nftApprovals = quote?.approvals.filter((approval) => approval.kind === 'nft') || []
@@ -443,6 +444,7 @@ export function AeroV2Panel({ onLegacyBridge, initialMode = 'mint', initialSourc
                                 Confirm the approval in your wallet, then wait for it to be confirmed.
                             </Text>
                         )}
+                        {isSyncingApproval && <Text role="status">Approval confirmed. Updating your quote…</Text>}
                         {isExecuting && (
                             <Text role="status">
                                 Confirm the transaction in your wallet, then wait for source-chain confirmation.

@@ -1,6 +1,9 @@
 import { ConnectButton as RKConnectButton, RainbowKitProvider } from '@rainbow-me/rainbowkit'
 import '@rainbow-me/rainbowkit/styles.css'
+import { useLocation } from 'react-router-dom'
 
+import { supportsBaseWallet } from '~/services/aeroV2/navigation'
+import { MinterChainId } from '~/types/minterProtocol'
 import { NETWORK_ID, formatNumberWithStyle } from '~/utils'
 import { useStoreState } from '~/store'
 import { useAddTokens, useBalances } from '~/hooks'
@@ -17,8 +20,10 @@ type ConnectButtonProps = FlexProps & {
     showBalance?: 'horizontal' | 'vertical'
 }
 export function ConnectButton({ showBalance, ...props }: ConnectButtonProps) {
+    const { pathname, search } = useLocation()
     const {
         connectWalletModel: { ethBalance },
+        vaultModel: { singleVault },
     } = useStoreState((state) => state)
 
     const [haiBalance, kiteBalance] = useBalances(['HAI', 'KITE'])
@@ -35,7 +40,12 @@ export function ConnectButton({ showBalance, ...props }: ConnectButtonProps) {
                                 Connect
                             </Button>
                         )
-                    if (chain?.id !== NETWORK_ID)
+                    const onAppNetwork = chain?.id === NETWORK_ID
+                    const onSupportedBase =
+                        chain?.id === MinterChainId.BASE &&
+                        !chain.unsupported &&
+                        supportsBaseWallet(pathname, search, singleVault?.collateralName)
+                    if (!onAppNetwork && !onSupportedBase)
                         return (
                             <Button {...props} onClick={openChainModal}>
                                 Switch Network
@@ -44,7 +54,7 @@ export function ConnectButton({ showBalance, ...props }: ConnectButtonProps) {
 
                     return (
                         <Container {...props} $vertical={showBalance === 'vertical'}>
-                            {showBalance && (
+                            {showBalance && onAppNetwork && (
                                 <Grid $columns="repeat(3, min-content)">
                                     <BalanceContainer as="button" title="Add HAI & KITE to Wallet" onClick={addTokens}>
                                         <PlusCircle size={18} />
