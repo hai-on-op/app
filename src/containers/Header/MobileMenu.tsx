@@ -73,8 +73,6 @@ export function MobileMenu({ active, setActive, showWrapEth }: MobileMenuProps) 
         (location.pathname === '/vaults/open' &&
             ['HAIAERO'].includes(new URLSearchParams(location.search).get('collateral') || ''))
 
-    const _isLstRoute = isHaiVeloRoute || isHaiAeroRoute
-
     const [button, setButton] = useState<HTMLElement | null>(null)
 
     useOutsideClick(button, () => setActive(false))
@@ -108,36 +106,15 @@ export function MobileMenu({ active, setActive, showWrapEth }: MobileMenuProps) 
                                     active={
                                         location.pathname.startsWith('/vaults') &&
                                         !location.pathname.includes('explore') &&
-                                        !isHaiVeloRoute
+                                        !isHaiVeloRoute &&
+                                        !isHaiAeroRoute
                                     }
                                 >
                                     Get HAI
                                 </BrandedDropdown.Item>
-                                <Text
-                                    $fontSize={12}
-                                    $fontWeight={700}
-                                    $textTransform="uppercase"
-                                    $letterSpacing="0.05rem"
-                                    $padding="0 8px"
-                                >
-                                    LSD
-                                </Text>
-                                <NestedGroup>
-                                    <BrandedDropdown.Item
-                                        href="/haiVELO"
-                                        icon={<Lock size={18} />}
-                                        active={isHaiVeloRoute}
-                                    >
-                                        haiVELO
-                                    </BrandedDropdown.Item>
-                                    <BrandedDropdown.Item
-                                        href="/haiAERO"
-                                        icon={<Lock size={18} />}
-                                        active={isHaiAeroRoute}
-                                    >
-                                        haiAERO
-                                    </BrandedDropdown.Item>
-                                </NestedGroup>
+                                <BrandedDropdown.Item href="/haiAERO" icon={<Lock size={18} />} active={isHaiAeroRoute}>
+                                    haiAERO
+                                </BrandedDropdown.Item>
                                 <BrandedDropdown.Item
                                     href="/earn"
                                     icon={<TrendingUp size={18} />}

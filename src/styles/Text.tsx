@@ -8,7 +8,7 @@ export type TextProps = {
     $fontWeight?: number | 'bold' | 'bolder' | 'normal' | 'light' | 'lighter'
     $whiteSpace?: 'normal' | 'nowrap' | 'pre' | 'pre-wrap' | 'pre-line' | 'break-spaces'
     $textOverflow?: 'ellipsis' | 'clip'
-    $textTransform?: 'uppercase' | 'capitalize' | 'lowercase'
+    $textTransform?: 'none' | 'uppercase' | 'capitalize' | 'lowercase'
     $textDecoration?: 'none' | 'underline' | 'overline' | 'line-through'
     $letterSpacing?: number | string
     $lineHeight?: number | string
