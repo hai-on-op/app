@@ -71,10 +71,6 @@ export function Header({ tickerActive = false }: HeaderProps) {
     const [stakeDropdownActive, setStakeDropdownActive] = useState(false)
     useOutsideClick(stakeContainer, () => setStakeDropdownActive(false))
 
-    const [lstContainer, setLstContainer] = useState<HTMLElement | null>(null)
-    const [lstDropdownActive, setLstDropdownActive] = useState(false)
-    useOutsideClick(lstContainer, () => setLstDropdownActive(false))
-
     const [wrapEthActive, setWrapEthActive] = useState(false)
     useEffect(() => {
         toggleModal({
@@ -110,8 +106,6 @@ export function Header({ tickerActive = false }: HeaderProps) {
         location.pathname === '/haiAERO' ||
         (location.pathname === '/vaults/open' &&
             ['HAIAERO'].includes(new URLSearchParams(location.search).get('collateral') || ''))
-
-    const isLstRoute = isHaiVeloRoute || isHaiAeroRoute
 
     return (
         <>
@@ -206,39 +200,18 @@ export function Header({ tickerActive = false }: HeaderProps) {
                                                 $active={
                                                     location.pathname.startsWith('/vaults') &&
                                                     !location.pathname.includes('explore') &&
-                                                    !isHaiVeloRoute
+                                                    !isHaiVeloRoute &&
+                                                    !isHaiAeroRoute
                                                 }
                                             >
                                                 GET HAI
                                             </HeaderLink>
                                         </Link>
-                                        <LstDropdownContainer
-                                            ref={setLstContainer}
-                                            onClick={() => setLstDropdownActive((a) => !a)}
-                                        >
-                                            <HeaderLink $active={isLstRoute}>LSD</HeaderLink>
-                                            <LstDropdown
-                                                $anchor="top"
-                                                $float="left"
-                                                $width="auto"
-                                                hidden={!lstDropdownActive}
-                                            >
-                                                <BrandedDropdown.Item
-                                                    href="/haiVELO"
-                                                    icon={<Lock size={18} />}
-                                                    active={isHaiVeloRoute}
-                                                >
-                                                    haiVELO
-                                                </BrandedDropdown.Item>
-                                                <BrandedDropdown.Item
-                                                    href="/haiAERO"
-                                                    icon={<Lock size={18} />}
-                                                    active={isHaiAeroRoute}
-                                                >
-                                                    haiAERO
-                                                </BrandedDropdown.Item>
-                                            </LstDropdown>
-                                        </LstDropdownContainer>
+                                        <Link href="/haiAERO" $textDecoration="none">
+                                            <HeaderLink $active={isHaiAeroRoute} $textTransform="none">
+                                                haiAERO
+                                            </HeaderLink>
+                                        </Link>
                                         <Link href="/earn" $textDecoration="none">
                                             <HeaderLink $active={location.pathname === '/earn'}>EARN</HeaderLink>
                                         </Link>
@@ -442,29 +415,6 @@ const StakeDropdownContainer = styled(CenteredFlex)`
     }
 `
 const StakeDropdown = styled(Popout)`
-    padding: 24px;
-    gap: 12px;
-    margin-top: 20px;
-    z-index: 2;
-    font-size: 14px;
-    font-weight: 500;
-
-    text-align: left;
-
-    & > * {
-        width: 100%;
-    }
-    & svg {
-        flex-shrink: 0;
-    }
-`
-const LstDropdownContainer = styled(CenteredFlex)`
-    position: relative;
-    & > *:first-child {
-        cursor: pointer;
-    }
-`
-const LstDropdown = styled(Popout)`
     padding: 24px;
     gap: 12px;
     margin-top: 20px;
