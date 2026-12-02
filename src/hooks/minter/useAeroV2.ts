@@ -11,6 +11,9 @@ import {
     getAeroV2Config,
     getAeroV2Nfts,
     quoteAeroV2,
+    waitForAeroV2Approval,
+    type AeroV2ApprovalResult,
+    type AeroV2ChainId,
     type AeroV2Action,
 } from '~/services/aeroV2'
 
@@ -133,6 +136,8 @@ export function useAeroV2(action: AeroV2Action) {
     latestAccount.current = account
     const mounted = useRef(true)
     const busy = useRef(false)
+    const lastApprovalBlock = useRef<Partial<Record<AeroV2ChainId, number>>>({})
+    const confirmedApproval = useRef<{ key: string; quote: Quote; receipt: AeroV2ApprovalResult }>()
 
     const [revision, setRevision] = useState(0)
     const [quoteState, setQuoteState] = useState<{ key: string; quote: Quote }>()
@@ -141,6 +146,7 @@ export function useAeroV2(action: AeroV2Action) {
     const [balancesLoading, setBalancesLoading] = useState(false)
     const [requestError, setRequestError] = useState<{ key: string; message: string }>()
     const [isApproving, setIsApproving] = useState(false)
+    const [isSyncingApproval, setIsSyncingApproval] = useState(false)
     const [isExecuting, setIsExecuting] = useState(false)
     const [transactionState, setTransactionState] = useState<{ account?: string; items: AeroV2Transaction[] }>({
         items: [],
@@ -214,28 +220,43 @@ export function useAeroV2(action: AeroV2Action) {
     }, [balanceKey, available, revision])
 
     useEffect(() => {
-        let cancelled = false
+        if (confirmedApproval.current?.key !== requestKey) confirmedApproval.current = undefined
+        const confirmation = confirmedApproval.current
+        const controller = new AbortController()
         setQuoteState(undefined)
         setRequestError(undefined)
         const enabled = Boolean(account && available && hasInput(action))
         setQuoteLoading(enabled)
+        setIsSyncingApproval(Boolean(enabled && confirmation))
         if (!enabled || !account) return
-        const timer = window.setTimeout(() => {
-            quoteAeroV2(action, account)
-                .then((data) => {
-                    if (!cancelled && latestKey.current === requestKey) setQuoteState({ key: requestKey, quote: data })
-                })
-                .catch((cause: unknown) => {
-                    if (!cancelled && latestKey.current === requestKey) {
-                        setRequestError({ key: requestKey, message: errorMessage(cause) })
-                    }
-                })
-                .finally(() => {
-                    if (!cancelled) setQuoteLoading(false)
-                })
-        }, 300)
+        const timer = window.setTimeout(
+            () => {
+                const request = confirmation
+                    ? waitForAeroV2Approval(confirmation.quote, confirmation.receipt, controller.signal)
+                    : quoteAeroV2(action, account, lastApprovalBlock.current[action.chainId])
+                request
+                    .then((data) => {
+                        if (!controller.signal.aborted && latestKey.current === requestKey) {
+                            confirmedApproval.current = undefined
+                            setQuoteState({ key: requestKey, quote: data })
+                        }
+                    })
+                    .catch((cause: unknown) => {
+                        if (!controller.signal.aborted && latestKey.current === requestKey) {
+                            setRequestError({ key: requestKey, message: errorMessage(cause) })
+                        }
+                    })
+                    .finally(() => {
+                        if (!controller.signal.aborted) {
+                            setQuoteLoading(false)
+                            setIsSyncingApproval(false)
+                        }
+                    })
+            },
+            confirmation ? 0 : 300
+        )
         return () => {
-            cancelled = true
+            controller.abort()
             window.clearTimeout(timer)
         }
         // requestKey contains the complete action, account, wallet chain, and configured addresses.
@@ -315,7 +336,14 @@ export function useAeroV2(action: AeroV2Action) {
                 if (approve) {
                     if (action.kind === 'bridge')
                         throw new Error('Bridging haiAERO v2 does not require token approval.')
-                    await approveAeroV2(quote, signer)
+                    const receipt = await approveAeroV2(quote, signer)
+                    lastApprovalBlock.current[receipt.chainId] = Math.max(
+                        lastApprovalBlock.current[receipt.chainId] ?? 0,
+                        receipt.blockNumber
+                    )
+                    if (mounted.current && latestKey.current === operationKey) {
+                        confirmedApproval.current = { key: operationKey, quote, receipt }
+                    }
                 } else {
                     const result = await executeAeroV2(quote, signer)
                     const transaction: AeroV2Transaction = {
@@ -373,6 +401,7 @@ export function useAeroV2(action: AeroV2Action) {
         quoteLoading,
         error,
         isApproving,
+        isSyncingApproval,
         isExecuting,
         approve: () => run(true),
         execute: () => run(false),

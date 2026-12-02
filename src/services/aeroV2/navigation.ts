@@ -11,3 +11,18 @@ export function isAeroV2Route(pathname: string, search: string): boolean {
 
     return isMinterRoute && tab === 'aero-v2'
 }
+
+export function supportsBaseWallet(pathname: string, search: string, managedCollateral?: string): boolean {
+    if (pathname === '/haiAERO' || pathname === '/haiVELO') return isAeroV2Route(pathname, search)
+    if (pathname !== '/vaults/open' && pathname !== '/vaults/manage') return false
+
+    const params = new URLSearchParams(search)
+    const tab = params.get('tab')
+    const collateral = pathname === '/vaults/open' ? params.get('collateral')?.toUpperCase() : managedCollateral
+    if (tab === 'aero-v2') return collateral === 'HAIAERO' || collateral === 'HAIVELO' || collateral === 'HAIVELOV2'
+
+    return (
+        collateral === 'HAIAERO' &&
+        (tab === 'legacy-bridge' || tab === 'legacy-mint' || (!tab && pathname === '/vaults/open'))
+    )
+}

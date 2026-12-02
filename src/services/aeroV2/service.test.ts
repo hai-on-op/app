@@ -10,6 +10,7 @@ import {
     getAeroV2Balances,
     getAeroV2Nfts,
     quoteAeroV2,
+    waitForAeroV2Approval,
 } from './service'
 import type { AeroV2Action, AeroV2ChainId } from './types'
 
@@ -59,7 +60,14 @@ function token(address: string) {
     }
     result.connect.mockReturnValue(result)
     result.approve.mockResolvedValue({
-        wait: vi.fn().mockResolvedValue({ status: 1, from: ACCOUNT, to: address, transactionHash: HASH, logs: [] }),
+        wait: vi.fn().mockResolvedValue({
+            status: 1,
+            blockNumber: 100,
+            from: ACCOUNT,
+            to: address,
+            transactionHash: HASH,
+            logs: [],
+        }),
     })
     mocks.contracts.set(address.toLowerCase(), result)
     return result
@@ -78,6 +86,7 @@ beforeEach(() => {
         mocks.providers.set(chainId, {
             getNetwork: vi.fn().mockResolvedValue({ chainId }),
             getCode: vi.fn().mockResolvedValue('0x1234'),
+            getBlockNumber: vi.fn().mockResolvedValue(100),
             getBalance: vi.fn().mockResolvedValue(unit('10')),
         })
         token(config.underlyingAddress)
@@ -260,14 +269,46 @@ describe('sAERO principal and approvals', () => {
 
     it('approves exactly one NFT without requesting approval for all', async () => {
         const quote = await quoteAeroV2(nftAction, ACCOUNT)
-        await approveAeroV2(quote, signer(8453))
+        const receipt = await approveAeroV2(quote, signer(8453))
         const nft = contractAt(getAeroV2Config(8453).nftAddress!)
         expect(nft.approve).toHaveBeenCalledTimes(1)
         expect(nft.approve.mock.calls[0].slice(0, 2)).toEqual([BASE_WRAPPER, '1'])
+        nft.getApproved.mockImplementation(async (id: string) => (id === '1' ? BASE_WRAPPER : ZERO))
+        const updated = await waitForAeroV2Approval(quote, receipt, new AbortController().signal)
+        expect(updated.approvals.map((approval) => approval.tokenId)).toEqual(['2'])
+        expect(nft.getApproved).toHaveBeenCalledWith('1', { blockTag: 100 })
     })
 })
 
 describe('writes recheck the reviewed action and signer', () => {
+    it('waits out a lagging Optimism replica and uses the confirmed allowance for the mint', async () => {
+        vi.useFakeTimers()
+        try {
+            const token = contractAt(getAeroV2Config(10).underlyingAddress)
+            token.allowance.mockResolvedValue(0)
+            const quote = await quoteAeroV2(deposit, ACCOUNT)
+            const receipt = await approveAeroV2(quote, signer())
+            mocks.providers.get(10).getBlockNumber.mockResolvedValueOnce(99)
+            token.allowance.mockRejectedValueOnce(new Error('header not found')).mockResolvedValueOnce(0)
+            token.allowance.mockImplementation(
+                async (_owner: string, _spender: string, options: { blockTag: number | string }) =>
+                    options.blockTag === 100 ? unit(deposit.amount) : 0
+            )
+            const syncing = waitForAeroV2Approval(quote, receipt, new AbortController().signal)
+            await vi.runAllTimersAsync()
+            const fresh = await syncing
+            expect(fresh.approvals).toEqual([])
+            expect(fresh.approvalBlockNumber).toBe(receipt.blockNumber)
+            mocks.providers.get(10).getBlockNumber.mockResolvedValue(99)
+            await executeAeroV2(fresh, signer())
+            expect(token.allowance).toHaveBeenLastCalledWith(ACCOUNT, OP_WRAPPER, { blockTag: 100 })
+            expect(token.approve).toHaveBeenCalledTimes(1)
+            expect(wrapper().deposit).toHaveBeenCalledTimes(1)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
     it('approves and mints the exact Base amount entered without a leading zero', async () => {
         const underlying = contractAt(getAeroV2Config(8453).underlyingAddress)
         underlying.allowance.mockResolvedValue(0)

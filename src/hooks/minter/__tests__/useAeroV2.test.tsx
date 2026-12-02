@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAeroV2 } from '../useAeroV2'
 import type {
     AeroV2Action,
+    AeroV2Approval,
     AeroV2ChainId,
     AeroV2Config,
     AeroV2Quote,
@@ -23,6 +24,7 @@ const { wallet, service, signer } = vi.hoisted(() => ({
         getAeroV2Nfts: vi.fn(),
         quoteAeroV2: vi.fn(),
         approveAeroV2: vi.fn(),
+        waitForAeroV2Approval: vi.fn(),
         executeAeroV2: vi.fn(),
         checkAeroV2Delivery: vi.fn(),
     },
@@ -47,6 +49,23 @@ const BASE_WRAPPER = '0x4444444444444444444444444444444444444444'
 const HASH = `0x${'a'.repeat(64)}`
 const MESSAGE = `0x${'b'.repeat(64)}`
 const deposit: AeroV2Action = { kind: 'deposit', chainId: 10, amount: '1' }
+const nftBatch: AeroV2Action = { kind: 'nft', chainId: 8453, amount: '', tokenIds: ['11', '17'] }
+const tokenApproval: AeroV2Approval = {
+    kind: 'erc20',
+    tokenAddress: config(10).underlyingAddress,
+    spender: OP_WRAPPER,
+    amountWei: ethers.utils.parseEther(deposit.amount).toString(),
+}
+const nftApprovals: AeroV2Approval[] = nftBatch.tokenIds!.map((tokenId) => ({
+    kind: 'nft',
+    tokenAddress: config(8453).nftAddress!,
+    spender: BASE_WRAPPER,
+    tokenId,
+}))
+
+function approvalReceipt(chainId: AeroV2ChainId, approval: AeroV2Approval) {
+    return { hash: HASH, chainId, kind: 'approval', approval, blockNumber: 100 }
+}
 
 function config(chainId: AeroV2ChainId): AeroV2Config {
     return {
@@ -112,7 +131,7 @@ describe('useAeroV2', () => {
         })
         service.getAeroV2Nfts.mockResolvedValue([])
         service.quoteAeroV2.mockImplementation(async (action: AeroV2Action, account: string) => quote(action, account))
-        service.approveAeroV2.mockResolvedValue({ hash: HASH, chainId: 10, kind: 'approval' })
+        service.approveAeroV2.mockResolvedValue(approvalReceipt(10, tokenApproval))
         service.executeAeroV2.mockResolvedValue({ hash: HASH, chainId: 10, kind: 'deposit' })
         service.checkAeroV2Delivery.mockResolvedValue(false)
     })
@@ -274,6 +293,108 @@ describe('useAeroV2', () => {
 
         expect(service.executeAeroV2).not.toHaveBeenCalled()
         expect(result.current.quote).toBeUndefined()
+    })
+
+    it.each([
+        { label: 'xAERO allowance', action: deposit, approvals: [tokenApproval] },
+        { label: 'first NFT in a batch', action: nftBatch, approvals: nftApprovals },
+    ])('waits for the confirmed $label before allowing the next step', async ({ action, approvals }) => {
+        wallet.chainId = action.chainId
+        const initial = { ...quote(action), approvals }
+        const visible = { ...initial, approvals: approvals.slice(1) }
+        const receipt = approvalReceipt(action.chainId, approvals[0])
+        const synchronization = deferred<AeroV2Quote>()
+        service.quoteAeroV2.mockResolvedValue(initial)
+        service.approveAeroV2.mockResolvedValue(receipt)
+        service.waitForAeroV2Approval.mockReturnValue(synchronization.promise)
+        const { result } = renderHook(() => useAeroV2(action))
+        await requestQuote()
+
+        await act(async () => {
+            void result.current.approve()
+        })
+        await requestQuote()
+        expect(service.waitForAeroV2Approval).toHaveBeenCalledWith(initial, receipt, expect.any(AbortSignal))
+        expect(result.current.isSyncingApproval).toBe(true)
+        expect(result.current.quote).toBeUndefined()
+
+        await act(async () => {
+            await result.current.approve()
+            await result.current.execute()
+        })
+        expect(service.approveAeroV2).toHaveBeenCalledTimes(1)
+        expect(service.executeAeroV2).not.toHaveBeenCalled()
+
+        await act(async () => synchronization.resolve(visible))
+        expect(result.current.quote?.approvals).toEqual(approvals.slice(1))
+        expect(result.current.isSyncingApproval).toBe(false)
+        expect(result.current.error).toBeUndefined()
+
+        // A later refresh must also use a block that includes the approval.
+        service.quoteAeroV2.mockImplementation(async (_action, _account, minimumBlock) =>
+            minimumBlock >= receipt.blockNumber ? visible : initial
+        )
+        act(() => result.current.refresh())
+        await requestQuote()
+        expect(result.current.quote?.approvals).toEqual(approvals.slice(1))
+        expect(service.approveAeroV2).toHaveBeenCalledTimes(1)
+    })
+
+    it('retries a confirmed approval as a read after the quote provider times out', async () => {
+        const initial = { ...quote(deposit), approvals: [tokenApproval] }
+        const visible = quote(deposit)
+        const receipt = approvalReceipt(10, tokenApproval)
+        service.quoteAeroV2.mockResolvedValue(initial)
+        service.waitForAeroV2Approval
+            .mockRejectedValueOnce(new Error('Approval confirmed. Refresh quote to check again.'))
+            .mockResolvedValueOnce(visible)
+        const { result } = renderHook(() => useAeroV2(deposit))
+        await requestQuote()
+
+        await act(async () => {
+            void result.current.approve()
+        })
+        await requestQuote()
+        expect(result.current.error).toMatch(/refresh quote/i)
+        expect(result.current.quote).toBeUndefined()
+        expect(result.current.isSyncingApproval).toBe(false)
+
+        await act(async () => {
+            await result.current.approve()
+            await result.current.execute()
+            result.current.refresh()
+        })
+        await requestQuote()
+        expect(service.approveAeroV2).toHaveBeenCalledTimes(1)
+        expect(service.executeAeroV2).not.toHaveBeenCalled()
+        expect(service.waitForAeroV2Approval).toHaveBeenCalledTimes(2)
+        expect(service.waitForAeroV2Approval).toHaveBeenLastCalledWith(initial, receipt, expect.any(AbortSignal))
+        expect(result.current.error).toBeUndefined()
+        expect(result.current.quote).toEqual(visible)
+    })
+
+    it('ignores approval synchronization that finishes after a wallet change', async () => {
+        const initial = { ...quote(deposit), approvals: [tokenApproval] }
+        const synchronization = deferred<AeroV2Quote>()
+        service.quoteAeroV2.mockResolvedValueOnce(initial)
+        service.waitForAeroV2Approval.mockReturnValue(synchronization.promise)
+        const { result, rerender } = renderHook(() => useAeroV2(deposit))
+        await requestQuote()
+        await act(async () => {
+            void result.current.approve()
+        })
+        await requestQuote()
+        expect(service.waitForAeroV2Approval).toHaveBeenCalledTimes(1)
+        const signal = service.waitForAeroV2Approval.mock.calls[0][2] as AbortSignal
+
+        wallet.account = OTHER_ACCOUNT
+        rerender()
+        await requestQuote()
+        await act(async () => synchronization.resolve(quote(deposit)))
+        expect(signal.aborted).toBe(true)
+        expect(result.current.quote?.account).toBe(OTHER_ACCOUNT)
+        expect(result.current.isSyncingApproval).toBe(false)
+        expect(result.current.error).toBeUndefined()
     })
 
     it('never calls token approval for a burn-and-mint bridge', async () => {

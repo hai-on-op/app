@@ -5,6 +5,7 @@ export {
     getAeroV2Nfts,
     quoteAeroV2,
     approveAeroV2,
+    waitForAeroV2Approval,
     executeAeroV2,
     checkAeroV2Delivery,
 } from './service'
