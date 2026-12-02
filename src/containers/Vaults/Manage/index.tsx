@@ -34,6 +34,20 @@ export function ManageVault({ headerContent }: ManageVaultProps) {
     const location = useLocation()
     const params = new URLSearchParams(location.search)
     const requestedTab = params.get('tab')
+    const isAeroLandingPage = location.pathname === '/haiAERO'
+
+    useEffect(() => {
+        if (!isAeroLandingPage || !requestedTab || requestedTab === 'aero-v2') return
+        const search = new URLSearchParams(location.search)
+        search.set('tab', 'aero-v2')
+        if (requestedTab === 'legacy-bridge') {
+            search.set('mode', 'migrate')
+            search.set('step', 'legacy-bridge')
+        } else {
+            search.delete('step')
+        }
+        history.replace({ ...location, search: search.toString() })
+    }, [history, isAeroLandingPage, location, requestedTab])
 
     const collateralName =
         location.pathname === '/haiAERO'
@@ -78,7 +92,7 @@ export function ManageVault({ headerContent }: ManageVaultProps) {
                 : 'Manage',
         },
         ...(!isCreateFlow ? [{ id: 'activity', label: 'Activity' }] : []),
-    ]
+    ].filter(({ id }) => !isAeroLandingPage || id === 'aero-v2')
     // Stable tab IDs keep wallet/vault loading and browser navigation from changing the selected action.
     const defaultTab =
         isHAIAERO && location.pathname === '/haiAERO'
@@ -103,11 +117,15 @@ export function ManageVault({ headerContent }: ManageVaultProps) {
             ? 'migrate'
             : 'mint'
     const initialSource = isHAIVELO_V1 ? 'haiVeloV1' : isHAIVELO ? 'haiVeloV2' : 'haiAeroV1'
+    const isLegacyBridgeStep =
+        isAeroLandingPage &&
+        (requestedTab === 'legacy-bridge' || (initialMode === 'migrate' && params.get('step') === 'legacy-bridge'))
 
     const selectTab = (index: number) => {
         const search = new URLSearchParams(location.search)
         search.set('tab', tabs[index].id)
         search.delete('mode')
+        search.delete('step')
         history.push({ ...location, search: search.toString() })
     }
 
@@ -115,13 +133,30 @@ export function ManageVault({ headerContent }: ManageVaultProps) {
     const renderTabContent = () => {
         const isCreateMode = isCreateFlow
 
+        if (isLegacyBridgeStep || (isHAIAERO && selectedTab === 'legacy-bridge')) {
+            return (
+                <BridgeTabContainer>
+                    <BridgeTab initialDirection="base-to-optimism" />
+                    <MigrationNextStep>
+                        <Text $fontSize="0.85em">
+                            This bridge moves haiAERO v1. Once your tokens arrive on Optimism, you can migrate them to
+                            haiAERO v2.
+                        </Text>
+                        <HaiButton onClick={() => history.push('/haiAERO?tab=aero-v2&mode=migrate')}>
+                            Continue to migration
+                        </HaiButton>
+                    </MigrationNextStep>
+                </BridgeTabContainer>
+            )
+        }
+
         if (isAeroV2Tab) {
             return (
                 <AeroV2Panel
                     key={`${initialMode}:${initialSource}`}
                     initialMode={initialMode}
                     initialSource={initialSource}
-                    onLegacyBridge={() => history.push('/haiAERO?tab=legacy-bridge')}
+                    onLegacyBridge={() => history.push('/haiAERO?tab=aero-v2&mode=migrate&step=legacy-bridge')}
                 />
             )
         }
@@ -156,23 +191,6 @@ export function ManageVault({ headerContent }: ManageVaultProps) {
                         </BodyGrid>
                     </MinterProtocolProvider>
                 </ProxyPrompt>
-            )
-        }
-
-        if (isHAIAERO && selectedTab === 'legacy-bridge') {
-            return (
-                <BridgeTabContainer>
-                    <BridgeTab initialDirection={requestedTab === 'legacy-bridge' ? 'base-to-optimism' : undefined} />
-                    <MigrationNextStep>
-                        <Text $fontSize="0.85em">
-                            This bridge moves haiAERO v1. Once your tokens arrive on Optimism, you can migrate them to
-                            haiAERO v2.
-                        </Text>
-                        <HaiButton onClick={() => history.push('/haiAERO?tab=aero-v2&mode=migrate')}>
-                            Continue to migration
-                        </HaiButton>
-                    </MigrationNextStep>
-                </BridgeTabContainer>
             )
         }
 

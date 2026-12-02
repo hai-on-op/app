@@ -172,9 +172,9 @@ Screen: **haiAERO v2 → Bridge**
 
 ## 10. Bridge legacy haiAERO, then migrate it
 
-Screen: outer **Bridge haiAERO v1** tab
+Screen: **haiAERO v2 → Migrate → Bridge old haiAERO to OP**
 
-1. Open **Bridge haiAERO v1**.
+1. Open **Migrate**, then click **Bridge old haiAERO to OP**.
 2. Set the direction to **Base → Optimism** using the direction arrow if needed.
 3. Switch your wallet to Base.
 4. Enter **0.001**.
@@ -210,7 +210,7 @@ Run these on the v2 screens. No successful transaction is needed for the invalid
 - [ ] At a narrow browser width, fields and buttons remain readable and do not overlap.
 - [ ] A balance that has not loaded is shown as unavailable, rather than as a confirmed zero; a failed read displays an error.
 
-The **Create legacy vault** tab is the existing v1 vault flow. These tests do not migrate existing vault collateral or debt, and do not establish vault support for haiAERO v2.
+The `/haiAERO` page shows only the **haiAERO v2** outer tab. Existing vaults remain manageable through the vault pages. These tests do not migrate existing vault collateral or debt, and do not establish vault support for haiAERO v2.
 
 ## Report a failure
 

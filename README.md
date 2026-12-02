@@ -82,10 +82,14 @@ adds the notice; it does not change contract addresses or pause state.
 The existing haiAERO and haiVELO vault, reward and price configurations still refer
 to the legacy tokens. The v2 panel shows token amounts without assigning legacy
 collateral or reward data to the new token. Collateral onboarding is separate.
-Legacy haiAERO holders on Base can use `/haiAERO?tab=legacy-bridge` to move their
-tokens to Optimism before migrating.
-`tab=legacy-mint`, `tab=manage`, and `tab=activity` keep legacy minting and vault
-actions accessible. The v2 view does not display legacy TVL, APR, or borrowing claims.
+The `/haiAERO` page shows only the haiAERO v2 tab, with Mint, Migrate, and Bridge
+actions inside it. Legacy haiAERO holders on Base can use **Migrate → Bridge old
+haiAERO to OP** to move their tokens to Optimism before migrating. This prerequisite
+uses `/haiAERO?tab=aero-v2&mode=migrate&step=legacy-bridge`; the old
+`/haiAERO?tab=legacy-bridge` link redirects there. Other retired `/haiAERO` tab links
+open v2. Existing vault management and activity remain available through the vault
+pages, and the haiVELO page keeps its existing actions. The v2 view does not display
+legacy TVL, APR, or borrowing claims.
 Bridge history stays pending after source confirmation until destination delivery
 is verified, and is retained per wallet in browser storage.
 

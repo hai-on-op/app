@@ -47,24 +47,27 @@ function renderRoute(path: string) {
 describe('haiAERO v2 page header', () => {
     afterEach(cleanup)
 
-    it.each(['/haiAERO', '/haiAERO?tab=aero-v2', '/haiVELO?tab=aero-v2', '/vaults/manage?id=12&tab=aero-v2'])(
-        'keeps legacy collateral statistics out of the new token flow at %s',
-        (path) => {
-            renderRoute(path)
+    it.each([
+        '/haiAERO',
+        '/haiAERO?tab=aero-v2',
+        '/haiAERO?tab=aero-v2&mode=migrate&step=legacy-bridge',
+        '/haiVELO?tab=aero-v2',
+        '/vaults/manage?id=12&tab=aero-v2',
+    ])('keeps legacy collateral statistics out of the new token flow at %s', (path) => {
+        renderRoute(path)
 
-            expect(screen.getByText(/Mint haiAERO v2 with AERO, xAERO or sAERO NFTs/)).toBeTruthy()
-            expect(screen.queryByText('Legacy haiAERO APR and TVL')).toBeNull()
-            expect(screen.queryByText('Legacy haiVELO APR and TVL')).toBeNull()
-            expect(screen.queryByText('Borrow statistics')).toBeNull()
-        }
-    )
+        expect(screen.getByText(/Mint haiAERO v2 with AERO, xAERO or sAERO NFTs/)).toBeTruthy()
+        expect(screen.queryByText('Legacy haiAERO APR and TVL')).toBeNull()
+        expect(screen.queryByText('Legacy haiVELO APR and TVL')).toBeNull()
+        expect(screen.queryByText('Borrow statistics')).toBeNull()
+    })
 
     it.each(['legacy-mint', 'legacy-bridge', 'manage', 'activity'])(
-        'keeps the legacy haiAERO statistics on the %s tab',
+        'keeps retired haiAERO %s links in the v2 flow',
         (tab) => {
             renderRoute(`/haiAERO?tab=${tab}`)
-            expect(screen.getByText('Legacy haiAERO APR and TVL')).toBeTruthy()
-            expect(screen.queryByText(/Mint haiAERO v2 with AERO, xAERO or sAERO NFTs/)).toBeNull()
+            expect(screen.queryByText('Legacy haiAERO APR and TVL')).toBeNull()
+            expect(screen.getByText(/Mint haiAERO v2 with AERO, xAERO or sAERO NFTs/)).toBeTruthy()
         }
     )
 
