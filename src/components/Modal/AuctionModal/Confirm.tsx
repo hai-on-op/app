@@ -1,3 +1,4 @@
+import { useInvalidateAuctionHistory } from '~/hooks/useInvalidateAuctionHistory'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAccount } from 'wagmi'
@@ -5,7 +6,7 @@ import { useAccount } from 'wagmi'
 import { ActionState, COIN_TICKER, formatNumberWithStyle, tokenMap, wait } from '~/utils'
 import { useStoreActions, useStoreState } from '~/store'
 import { useClaims } from '~/providers/ClaimsProvider'
-import { handleTransactionError, useEthersSigner, usePublicGeb } from '~/hooks'
+import { handleTransactionError, useEthersSigner } from '~/hooks'
 
 import { ModalBody, ModalFooter } from '../index'
 import { CenteredFlex, HaiButton } from '~/styles'
@@ -26,7 +27,7 @@ export function Confirm({ previousStep }: ConfirmProps) {
     const { t } = useTranslation()
     const { address: account } = useAccount()
     const signer = useEthersSigner()
-    const geb = usePublicGeb()
+    const invalidateAuctionHistory = useInvalidateAuctionHistory()
 
     const {
         auctionModel: auctionState,
@@ -194,20 +195,7 @@ export function Confirm({ previousStep }: ConfirmProps) {
                 }
             }
             setStatus(ActionState.SUCCESS)
-            // refetch auction status async
-            auctionActions.fetchAuctions({
-                geb,
-                type: 'COLLATERAL',
-                tokenSymbol: auctionState.selectedAuction.sellToken,
-            })
-            auctionActions.fetchAuctions({
-                geb,
-                type: 'DEBT',
-            })
-            auctionActions.fetchAuctions({
-                geb,
-                type: 'SURPLUS',
-            })
+            invalidateAuctionHistory()
             activeAuctions.refetch()
             await wait(3000)
             popupsActions.setAuctionOperationPayload({

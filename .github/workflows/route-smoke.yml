@@ -10,7 +10,7 @@ on:
       routes:
         description: 'Comma-separated routes to test'
         required: false
-        default: '/,/vaults?tab=available,/analytics'
+        default: '/,/vaults?tab=available,/analytics,/auctions'
         type: string
 
 jobs:

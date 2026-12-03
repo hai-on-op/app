@@ -1,3 +1,4 @@
+import { useInvalidateAuctionHistory } from '~/hooks/useInvalidateAuctionHistory'
 import { useEffect, useMemo, useState } from 'react'
 // import dayjs from 'dayjs'
 import type { IAuction } from '~/types'
@@ -6,7 +7,7 @@ import { useStoreActions, useStoreState } from '~/store'
 import { useClaims } from '~/providers/ClaimsProvider'
 import { useAccount } from 'wagmi'
 import { useVelodromePrices } from '~/providers/VelodromePriceProvider'
-import { handleTransactionError, useEthersSigner, useGeb } from '~/hooks'
+import { handleTransactionError, useEthersSigner } from '~/hooks'
 import { utils } from 'ethers'
 import { useDistributorContract } from '~/hooks/useContract'
 import { useRewards } from '~/providers/RewardsProvider'
@@ -338,7 +339,6 @@ export function ClaimModal(props: ModalProps) {
         popupsModel: { isClaimPopupOpen },
     } = useStoreState((state) => state)
     const {
-        auctionModel: auctionActions,
         popupsModel: { setIsClaimPopupOpen },
     } = useStoreActions((actions) => actions)
 
@@ -349,7 +349,7 @@ export function ClaimModal(props: ModalProps) {
     const opPrice = liquidationData?.collateralLiquidationData?.OP?.currentPrice.value
     const haiPrice = liquidationData?.currentRedemptionPrice
 
-    const geb = useGeb()
+    const invalidateAuctionHistory = useInvalidateAuctionHistory()
 
     const { activeAuctions, internalBalances } = useClaims()
     const { incentives } = useRewards()
@@ -490,14 +490,7 @@ export function ClaimModal(props: ModalProps) {
                     auction={auction}
                     incentive={false}
                     onSuccess={() => {
-                        auctionActions.fetchAuctions({
-                            geb,
-                            type: 'DEBT',
-                        })
-                        auctionActions.fetchAuctions({
-                            geb,
-                            type: 'SURPLUS',
-                        })
+                        invalidateAuctionHistory()
                         activeAuctions.refetch()
                     }}
                 />

@@ -1,9 +1,8 @@
 import { useMemo } from 'react'
-import { useNetwork } from 'wagmi'
 import dayjs from 'dayjs'
 
 import type { IAuction, IAuctionBidder, SortableHeader } from '~/types'
-import { type ChainId, parseRemainingTime, formatNumberWithStyle, tokenMap } from '~/utils'
+import { NETWORK_ID, parseRemainingTime, formatNumberWithStyle, tokenMap } from '~/utils'
 
 import styled from 'styled-components'
 import { Flex, Grid, Text } from '~/styles'
@@ -46,23 +45,17 @@ export function BidTable({ auction }: BidTableProps) {
 
     const buyOrBid = auction.englishAuctionType === 'COLLATERAL' ? 'Buy' : 'Bid'
 
-    const rows: (IAuctionBidder & { isRestart?: boolean })[] = auction.biddersList
-        .concat(
-            (auction as any)?.restarts?.map(
-                ({ hash, timestamp }: any) =>
-                    ({
-                        bidder: '',
-                        buyAmount: '',
-                        sellAmount: '',
-                        createdAt: timestamp,
-                        createdAtTransaction: hash,
-                        isRestart: true,
-                    }) as IAuctionBidder & { isRestart?: boolean }
-            )
-        )
-        .sort((a, b) => {
-            return parseInt(b.createdAt) - parseInt(a.createdAt)
-        })
+    const restarts = (auction.restarts || []).map(({ hash, timestamp }) => ({
+        bidder: '',
+        buyAmount: '',
+        sellAmount: '',
+        createdAt: timestamp,
+        createdAtTransaction: hash,
+        isRestart: true,
+    }))
+    const rows: (IAuctionBidder & { isRestart?: boolean })[] = [...auction.biddersList, ...restarts].sort(
+        (a, b) => Number(b.createdAt) - Number(a.createdAt)
+    )
 
     return (
         <Table
@@ -80,13 +73,14 @@ export function BidTable({ auction }: BidTableProps) {
                         bidToken={tokenMap[auction.buyToken] || auction.buyToken}
                         sellToken={tokenMap[auction.sellToken] || auction.sellToken}
                         eventType={
-                            bid.isRestart
+                            bid.eventType ||
+                            (bid.isRestart
                                 ? 'Restart'
                                 : i === rows.length - 1
                                 ? 'Start'
                                 : hasSettled && i === 0
                                 ? 'Settle'
-                                : buyOrBid
+                                : buyOrBid)
                         }
                         withSell={withSell}
                     />
@@ -139,12 +133,10 @@ type BidTableRowProps = {
     bid: IAuctionBidder
     bidToken: string
     sellToken?: string
-    eventType: 'Start' | 'Buy' | 'Bid' | 'Settle' | 'Restart'
+    eventType: 'Start' | 'Buy' | 'Bid' | 'Settle' | 'Restart' | 'Terminate'
     withSell?: boolean
 }
 function BidTableRow({ bid, eventType, bidToken, sellToken, withSell }: BidTableRowProps) {
-    const { chain } = useNetwork()
-
     const [timeLabel, timestamp] = useMemo(() => {
         const timestamp = dayjs.unix(Number(bid.createdAt)).format('MMM D, h:mm A')
 
@@ -168,10 +160,10 @@ function BidTableRow({ bid, eventType, bidToken, sellToken, withSell }: BidTable
                 {
                     content: (
                         <Flex>
-                            {isStartOrRestart ? (
+                            {isStartOrRestart || !bid.bidder ? (
                                 <Text>--</Text>
                             ) : (
-                                <AddressLink chainId={chain?.id as ChainId} address={bid.owner || bid.bidder} isOwner />
+                                <AddressLink chainId={NETWORK_ID} address={bid.owner || bid.bidder} isOwner />
                             )}
                         </Flex>
                     ),
@@ -201,11 +193,7 @@ function BidTableRow({ bid, eventType, bidToken, sellToken, withSell }: BidTable
                 {
                     content: (
                         <Flex>
-                            <AddressLink
-                                chainId={chain?.id as ChainId}
-                                address={bid.createdAtTransaction}
-                                type="transaction"
-                            />
+                            <AddressLink chainId={NETWORK_ID} address={bid.createdAtTransaction} type="transaction" />
                         </Flex>
                     ),
                 },

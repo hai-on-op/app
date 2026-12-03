@@ -1,83 +1,69 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 
 import { usePublicGeb } from '~/hooks'
+import { auctionHistoryQueryKey } from '~/hooks/useInvalidateAuctionHistory'
 import { useStoreActions, useStoreState } from '~/store'
+import { NETWORK_ID } from '~/utils/constants'
+import type { AuctionHistory } from '~/utils/auctions/history/load'
 import { AuctionsList } from './AuctionsList'
 
 export function Auctions() {
     const geb = usePublicGeb()
-
     const {
         auctionModel: { auctionsData },
         connectWalletModel: { proxyAddress, tokensData },
     } = useStoreState((state) => state)
     const { auctionModel: auctionsActions } = useStoreActions((actions) => actions)
+    const isOptimism = NETWORK_ID === 10
+    const [checkpoint, setCheckpoint] = useState<AuctionHistory>()
 
-    const [isLoading, setIsLoading] = useState(false)
-    const [error, setError] = useState('')
-
-    const collateralSymbols = useMemo(
+    const testnetCollateral = useMemo(
         () =>
-            Object.values(tokensData || {})
-                .filter(({ isCollateral }) => isCollateral)
-                .map(({ symbol }) => symbol),
-        [tokensData]
+            isOptimism
+                ? []
+                : Object.values(tokensData || {})
+                      .filter(({ isCollateral }) => isCollateral)
+                      .map(({ symbol }) => symbol),
+        [isOptimism, tokensData]
     )
-
-    // Kick off auction loading after the first paint so the route shell can render immediately.
-    useEffect(() => {
-        if (!geb) return
-
-        let isCancelled = false
-
-        async function fetchAuctions() {
-            setIsLoading(true)
-            setError('')
-            try {
-                await Promise.all([
-                    ...collateralSymbols.map((symbol) =>
-                        auctionsActions.fetchAuctions({
-                            geb,
-                            type: 'COLLATERAL',
-                            tokenSymbol: symbol,
-                        })
-                    ),
-                    auctionsActions.fetchAuctions({
-                        geb,
-                        type: 'DEBT',
-                    }),
-                    auctionsActions.fetchAuctions({
-                        geb,
-                        type: 'SURPLUS',
-                    }),
-                ])
-            } catch (error: any) {
-                if (isCancelled) return
-
-                console.error(error)
-                setError(error?.message || 'An error occurred')
-                // if (error instanceof SyntaxError && error.message.includes('failed')) {
-                //     setError('Failed to fetch auctions from the graph node')
-                // }
-            } finally {
-                if (!isCancelled) {
-                    setIsLoading(false)
-                }
+    const history = useQuery({
+        queryKey: [...auctionHistoryQueryKey, testnetCollateral],
+        enabled: !!geb,
+        queryFn: async () => {
+            if (isOptimism) {
+                const { loadAuctionHistory } = await import('~/utils/auctions/history/load')
+                return loadAuctionHistory(geb, setCheckpoint)
             }
-        }
-
-        void fetchAuctions()
-
-        return () => {
-            isCancelled = true
-        }
-    }, [auctionsActions, collateralSymbols, geb])
+            await Promise.all([
+                ...testnetCollateral.map((tokenSymbol) =>
+                    auctionsActions.fetchAuctions({ geb, type: 'COLLATERAL', tokenSymbol })
+                ),
+                auctionsActions.fetchAuctions({ geb, type: 'DEBT' }),
+                auctionsActions.fetchAuctions({ geb, type: 'SURPLUS' }),
+            ])
+            return null
+        },
+        retry: false,
+        refetchOnWindowFocus: isOptimism,
+        refetchInterval: isOptimism ? 60_000 : false,
+    })
 
     useEffect(() => {
-        if (!geb || !proxyAddress || auctionsData) return
-
-        auctionsActions.fetchAuctionsData({ geb, proxyAddress })
+        if (geb && proxyAddress && !auctionsData) {
+            void auctionsActions.fetchAuctionsData({ geb, proxyAddress })
+        }
     }, [auctionsActions, geb, proxyAddress, auctionsData])
 
-    return <AuctionsList isLoading={isLoading} error={error} />
+    const displayed = history.data || checkpoint
+    const isCurrent = !!history.data && !history.isError && Date.now() - history.dataUpdatedAt < 90_000
+    return (
+        <AuctionsList
+            history={displayed}
+            isLoading={!displayed && history.isLoading}
+            isError={history.isError}
+            canAct={!isOptimism || isCurrent}
+            onRetry={() => void history.refetch()}
+        />
+    )
 }

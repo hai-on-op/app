@@ -6,6 +6,7 @@ import { Status } from '~/utils/constants'
 export type AuctionEventType = 'DEBT' | 'SURPLUS' | 'COLLATERAL'
 
 export type IAuctionBidder = {
+    eventType?: 'Start' | 'Buy' | 'Bid' | 'Settle' | 'Terminate'
     bidder: string
     owner?: string
     buyAmount: string
@@ -15,6 +16,9 @@ export type IAuctionBidder = {
 }
 
 export type IAuction = {
+    auctionHouse?: string
+    bidExpiry?: string
+    restarts?: { timestamp: string; hash: string }[]
     auctionDeadline: string
     auctionId: string
     buyAmount: string
