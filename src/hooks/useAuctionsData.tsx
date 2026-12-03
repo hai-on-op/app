@@ -5,7 +5,8 @@ import { useQuery } from '@apollo/client'
 import type { AuctionEventType, IAuction, SortableHeader, Sorting } from '~/types'
 import {
     AUCTION_RESTART_QUERY,
-    QueryAuctionRestarts,
+    type QueryAuctionRestarts,
+    NETWORK_ID,
     Status,
     arrayToSorted,
     getAuctionStatus,
@@ -40,11 +41,11 @@ function mapStatusToNumber(status: Status | undefined) {
     }
 }
 
-export function useAuctionsData() {
+export function useAuctionsData(history?: IAuction[]) {
     const { address } = useAccount()
 
     const {
-        auctionModel: { auctionsData, collateralAuctions: collateralBySymbol },
+        auctionModel: { auctionsData },
         connectWalletModel: { proxyAddress },
     } = useStoreState((state) => state)
 
@@ -53,54 +54,47 @@ export function useAuctionsData() {
     const [statusFilter, setStatusFilter] = useState<Status>()
     const [saleAssetsFilter, setSaleAssetsFilter] = useState<string>()
 
-    const collateralAuctions = useGetAuctions('COLLATERAL', saleAssetsFilter)
+    const collateralAuctions = useGetAuctions('COLLATERAL')
     const debtAuctions = useGetAuctions('DEBT')
     const surplusAuctions = useGetAuctions('SURPLUS')
 
-    const auctions = useMemo(() => {
-        let temp: IAuction[] = []
-        let tokenFilter = saleAssetsFilter
-        switch (typeFilter) {
-            case 'COLLATERAL': {
-                temp = [...collateralAuctions]
-                break
-            }
-            case 'DEBT': {
-                temp = [...debtAuctions]
-                // don't filter by sale asset as all debt auctions are selling KITE
-                tokenFilter = undefined
-                break
-            }
-            case 'SURPLUS': {
-                temp = [...surplusAuctions]
-                // don't filter by sale asset as all surplus auctions are selling HAI
-                tokenFilter = undefined
-                break
-            }
-            default: {
-                temp = [...collateralAuctions, ...debtAuctions, ...surplusAuctions]
-                break
-            }
-        }
-        if (tokenFilter) {
-            temp = temp.filter(({ sellToken }) => {
-                const parsedSellToken = tokenMap[sellToken] || sellToken
-                if (saleAssetsFilter !== parsedSellToken) return false
-                return true
-            })
-        }
-        if (statusFilter) {
-            temp = temp.filter((auction) => statusFilter === getAuctionStatus(auction, auctionsData))
-        }
-        return temp
-    }, [auctionsData, collateralAuctions, debtAuctions, surplusAuctions, typeFilter, saleAssetsFilter, statusFilter])
+    const allAuctions = useMemo(
+        () => history || [...collateralAuctions, ...debtAuctions, ...surplusAuctions],
+        [history, collateralAuctions, debtAuctions, surplusAuctions]
+    )
+    const saleAssets = useMemo(
+        () =>
+            Array.from(
+                new Set(
+                    allAuctions.filter((row) => row.englishAuctionType === 'COLLATERAL').map((row) => row.sellToken)
+                )
+            ),
+        [allAuctions]
+    )
+    const auctions = useMemo(
+        () =>
+            allAuctions.filter((auction) => {
+                if (typeFilter && auction.englishAuctionType !== typeFilter) return false
+                if (
+                    saleAssetsFilter &&
+                    typeFilter !== 'DEBT' &&
+                    typeFilter !== 'SURPLUS' &&
+                    (tokenMap[auction.sellToken] || auction.sellToken) !== saleAssetsFilter
+                )
+                    return false
+                return !statusFilter || statusFilter === getAuctionStatus(auction, auctionsData)
+            }),
+        [allAuctions, auctionsData, typeFilter, saleAssetsFilter, statusFilter]
+    )
 
     const [sorting, setSorting] = useState<Sorting>({
         key: 'Status',
         dir: 'desc',
     })
 
-    const { data } = useQuery<{ englishAuctions: QueryAuctionRestarts[] }>(AUCTION_RESTART_QUERY)
+    const { data } = useQuery<{ englishAuctions: QueryAuctionRestarts[] }>(AUCTION_RESTART_QUERY, {
+        skip: NETWORK_ID === 10,
+    })
 
     const restarts = useMemo(() => {
         if (!data) return {}
@@ -122,19 +116,18 @@ export function useAuctionsData() {
     }, [data])
 
     const auctionsWithExtras = useMemo(() => {
-        if (!address) return auctions
-
         const withBids = auctions.map((auction) => {
             return {
                 ...auction,
-                myBids: auction.biddersList.reduce((hashes, { bidder, createdAtTransaction }) => {
+                myBids: auction.biddersList.reduce((hashes, { bidder, createdAtTransaction, eventType }) => {
+                    if (!address || (eventType && eventType !== 'Buy' && eventType !== 'Bid')) return hashes
                     if (stringExistsAndMatchesOne(bidder, [address, proxyAddress])) {
                         if (!hashes.includes(createdAtTransaction)) hashes.push(createdAtTransaction)
                     }
                     return hashes
                 }, [] as string[]).length,
                 status: getAuctionStatus(auction, auctionsData),
-                restarts: restarts[`${auction.englishAuctionType}-${auction.auctionId}`] || [],
+                restarts: auction.restarts || restarts[`${auction.englishAuctionType}-${auction.auctionId}`] || [],
             }
         })
         return filterMyBids ? withBids.filter(({ myBids }) => !!myBids) : withBids
@@ -174,9 +167,7 @@ export function useAuctionsData() {
                 })
             case 'Status':
                 return arrayToSorted(
-                    auctionsWithExtras.sort((a, b) => {
-                        return parseInt(b.auctionDeadline) - parseInt(a.auctionDeadline)
-                    }),
+                    [...auctionsWithExtras].sort((a, b) => Number(b.createdAt) - Number(a.createdAt)),
                     {
                         getProperty: (auction) => mapStatusToNumber(auction.status),
                         dir: sorting.dir,
@@ -206,7 +197,7 @@ export function useAuctionsData() {
         setTypeFilter,
         statusFilter,
         setStatusFilter,
-        saleAssets: Object.keys(collateralBySymbol).filter((symbol) => collateralBySymbol[symbol].length > 0),
+        saleAssets,
         saleAssetsFilter,
         setSaleAssetsFilter,
     }

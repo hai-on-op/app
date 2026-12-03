@@ -70,6 +70,7 @@ export default defineConfig(() => {
             },
         },
         build: {
+            minify: 'terser',
             outDir: 'build',
         },
         test: {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BigNumber } from 'ethers'
-import { formatEther } from 'ethers/lib/utils'
+import { formatEther, formatUnits } from 'ethers/lib/utils'
 import { radToFixed, wadToFixed, type ICollateralAuction as SDKCollateralAuction } from '@hai-on-op/sdk'
 import { useAccount } from 'wagmi'
 
@@ -8,6 +8,7 @@ import type { AuctionEventType, IAuction } from '~/types'
 import { ActionState, Status, getAuctionStatus } from '~/utils'
 import { useStoreActions, useStoreState } from '~/store'
 import { useGeb } from './useGeb'
+import { useInvalidateAuctionHistory } from './useInvalidateAuctionHistory'
 
 export function useGetAuctions(type: AuctionEventType, tokenSymbol?: string) {
     const { auctionModel } = useStoreState((state) => state)
@@ -48,7 +49,7 @@ export function convertCollateralAuction(auction: SDKCollateralAuction, tokenSym
             sellAmount: formatEther(bid.bid || '0'),
         })),
         buyAmount: '0',
-        buyInitialAmount: formatEther(auction.amountToRaise || '0'),
+        buyInitialAmount: formatUnits(auction.amountToRaise || '0', 45),
         buyToken: 'HAI',
         englishAuctionBids: [],
         englishAuctionConfiguration: {
@@ -71,14 +72,11 @@ export function useStartAuction() {
     const {
         auctionModel: { auctionsData },
     } = useStoreState((state) => state)
-    const {
-        auctionModel: auctionActions,
-        popupsModel: popupsActions,
-        transactionsModel: transactionsActions,
-    } = useStoreActions((actions) => actions)
+    const { popupsModel: popupsActions, transactionsModel: transactionsActions } = useStoreActions((actions) => actions)
 
     const { address: account } = useAccount()
     const geb = useGeb()
+    const invalidateAuctionHistory = useInvalidateAuctionHistory()
 
     const [data, setData] = useState({
         systemSurplus: '',
@@ -173,14 +171,7 @@ export function useStartAuction() {
             status: ActionState.SUCCESS,
         })
         await txResponse.wait()
-        auctionActions.fetchAuctions({
-            geb,
-            type: 'DEBT',
-        })
-        auctionActions.fetchAuctions({
-            geb,
-            type: 'SURPLUS',
-        })
+        invalidateAuctionHistory()
         popupsActions.setIsWaitingModalOpen(false)
         popupsActions.setWaitingPayload({ status: ActionState.NONE })
     }
@@ -208,14 +199,7 @@ export function useStartAuction() {
             status: ActionState.SUCCESS,
         })
         await txResponse.wait()
-        auctionActions.fetchAuctions({
-            geb,
-            type: 'DEBT',
-        })
-        auctionActions.fetchAuctions({
-            geb,
-            type: 'SURPLUS',
-        })
+        invalidateAuctionHistory()
         popupsActions.setIsWaitingModalOpen(false)
         popupsActions.setWaitingPayload({ status: ActionState.NONE })
     }
@@ -238,13 +222,10 @@ export function useRestartAuction(auction: IAuction) {
     const {
         auctionModel: { auctionsData },
     } = useStoreState((state) => state)
-    const {
-        auctionModel: auctionActions,
-        popupsModel: popupsActions,
-        transactionsModel: transactionsActions,
-    } = useStoreActions((actions) => actions)
+    const { popupsModel: popupsActions, transactionsModel: transactionsActions } = useStoreActions((actions) => actions)
 
     const geb = useGeb()
+    const invalidateAuctionHistory = useInvalidateAuctionHistory()
 
     const status = getAuctionStatus(auction, auctionsData)
 
@@ -281,14 +262,7 @@ export function useRestartAuction(auction: IAuction) {
             status: ActionState.SUCCESS,
         })
         await txResponse.wait()
-        auctionActions.fetchAuctions({
-            geb,
-            type: 'DEBT',
-        })
-        auctionActions.fetchAuctions({
-            geb,
-            type: 'SURPLUS',
-        })
+        invalidateAuctionHistory()
         popupsActions.setIsWaitingModalOpen(false)
         popupsActions.setWaitingPayload({ status: ActionState.NONE })
     }

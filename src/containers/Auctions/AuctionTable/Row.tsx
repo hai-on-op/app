@@ -20,9 +20,10 @@ type AuctionTableRowProps = {
     auction: IAuction & { myBids?: number }
     container: ComponentType
     expanded: boolean
+    canAct: boolean
     onSelect?: () => void
 }
-export function AuctionTableRow({ headers, auction, container, expanded, onSelect }: AuctionTableRowProps) {
+export function AuctionTableRow({ headers, auction, container, expanded, canAct, onSelect }: AuctionTableRowProps) {
     const { t } = useTranslation()
 
     const {
@@ -238,10 +239,10 @@ export function AuctionTableRow({ headers, auction, container, expanded, onSelec
                 ]}
             />
             <TableRowBody onClick={(e: any) => e.stopPropagation()}>
-                <BidTable auction={auction} />
+                {expanded && <BidTable auction={auction} />}
             </TableRowBody>
             <TableRowFooter>
-                <ProxyPrompt continueText="interact with this auction">{button}</ProxyPrompt>
+                {canAct && button && <ProxyPrompt continueText="interact with this auction">{button}</ProxyPrompt>}
             </TableRowFooter>
         </TableRowContainer>
     )

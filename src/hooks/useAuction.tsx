@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useReducer } from 'react'
-import { BigNumber } from 'ethers'
 import { formatEther } from 'ethers/lib/utils'
 
 import type { IAuction } from '~/types'
@@ -96,22 +95,15 @@ export function useAuction(auction: IAuction, timeEl?: HTMLElement | null) {
     const remainingToSell = useMemo(() => {
         if (auction.englishAuctionType !== 'COLLATERAL') return undefined
 
-        let rem = parseFloat(auction.sellInitialAmount)
-        auction.biddersList.forEach(({ sellAmount = '0' }) => {
-            rem = Math.max(0, rem - parseFloat(sellAmount))
-        })
-        return formatNumberWithStyle(rem, { maxDecimals: 3 })
+        return formatNumberWithStyle(formatEther(auction.remainingCollateral || '0'), { maxDecimals: 3 })
     }, [auction])
 
     const [initialToRaise, remainingToRaise] = useMemo(() => {
         if (auction.englishAuctionType !== 'COLLATERAL') return []
-
-        const initial = formatEther(BigNumber.from(auction.buyInitialAmount.split('.')[0]).div(1e9))
-        let rem = parseFloat(initial)
-        auction.biddersList.forEach(({ buyAmount = '0' }) => {
-            rem = Math.max(0, rem - parseFloat(buyAmount))
-        })
-        return [formatNumberWithStyle(initial, { maxDecimals: 3 }), formatNumberWithStyle(rem, { maxDecimals: 3 })]
+        return [
+            formatNumberWithStyle(auction.buyInitialAmount, { maxDecimals: 3 }),
+            formatNumberWithStyle(formatEther(auction.remainingToRaiseE18 || '0'), { maxDecimals: 3 }),
+        ]
     }, [auction])
 
     return {

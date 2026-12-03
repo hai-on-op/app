@@ -11,7 +11,7 @@ import WebSocket from 'ws'
 const LOCAL_BASE_URL = 'http://127.0.0.1:4173'
 const BASE_URL = process.env.SMOKE_BASE_URL || LOCAL_BASE_URL
 const DEBUG_PORT = Number(process.env.SMOKE_DEBUG_PORT || 9226)
-const DEFAULT_ROUTES = ['/', '/vaults?tab=available', '/analytics', '/earn', '/stake']
+const DEFAULT_ROUTES = ['/', '/vaults?tab=available', '/analytics', '/earn', '/stake', '/auctions']
 const ROUTES = process.env.SMOKE_ROUTES
     ? process.env.SMOKE_ROUTES.split(',')
           .map((route) => route.trim())
@@ -391,6 +391,34 @@ async function main() {
             ).length
         }
 
+        if (route === '/auctions') {
+            const auctions = await waitForEvaluate(
+                send,
+                String.raw`(() => {
+                const text = document.body.innerText
+                const count = Number((text.match(/All Auctions \(([\d,]+)\)/)?.[1] || '').replaceAll(',', ''))
+                const rowVisible = /#\d+/.test(text) && /COLLATERAL|SURPLUS|DEBT/.test(text)
+                const pending = /Checking for recent auctions|Live auction updates are unavailable|Auction history could not be refreshed/.test(text)
+                return { ready: count > 0 && rowVisible && !pending, count, rowVisible }
+            })()`,
+                { timeoutMs: 30_000 }
+            )
+            if (auctions?.ready) {
+                await send('Runtime.evaluate', {
+                    expression: String.raw`Array.from(document.querySelectorAll('span, p, div')).find(el => el.childElementCount === 0 && /^#\d+$/.test(el.textContent.trim()))?.click()`,
+                })
+                const details = await waitForEvaluate(
+                    send,
+                    String.raw`(() => ({
+                    ready: Array.from(document.links).some(a => /\/tx\/0x[0-9a-f]{64}/i.test(a.href)) &&
+                        document.body.innerText.split('\n').some(line => line.trim() === 'Start')
+                }))()`
+                )
+                auctions.detailsVisible = Boolean(details?.ready)
+            }
+            ensureRoute(route).checks.auctions = auctions
+        }
+
         if (route === '/vaults?tab=available') {
             const connectButton = await waitForEvaluate(
                 send,
@@ -482,22 +510,27 @@ async function main() {
     }
 
     const homeRoute = summary.find((route) => route.route === '/')
-    if (homeRoute?.checks.youtubeIframes !== 0) {
+    if (homeRoute && homeRoute.checks.youtubeIframes !== 0) {
         failures.push(`/: expected 0 YouTube iframes before click, found ${homeRoute.checks.youtubeIframes}`)
     }
-    if (homeRoute?.checks.youtubeRequests !== 0) {
+    if (homeRoute && homeRoute.checks.youtubeRequests !== 0) {
         failures.push(`/: expected 0 YouTube requests before click, found ${homeRoute.checks.youtubeRequests}`)
     }
 
     const vaultsRoute = summary.find((route) => route.route === '/vaults?tab=available')
-    if (!vaultsRoute?.checks.connect?.found) {
+    if (vaultsRoute && !vaultsRoute.checks.connect?.found) {
         failures.push('/vaults?tab=available: missing Connect button')
     }
-    if ((vaultsRoute?.checks.connect?.dialogCount || 0) < 1) {
+    if (vaultsRoute && (vaultsRoute.checks.connect?.dialogCount || 0) < 1) {
         failures.push('/vaults?tab=available: connect modal did not open')
     }
-    if (!vaultsRoute?.checks.connect?.hasWalletConnect || !vaultsRoute?.checks.connect?.hasRainbow) {
+    if (vaultsRoute && (!vaultsRoute.checks.connect?.hasWalletConnect || !vaultsRoute.checks.connect?.hasRainbow)) {
         failures.push('/vaults?tab=available: connect modal missing expected wallet options')
+    }
+
+    const auctionsRoute = summary.find((route) => route.route === '/auctions')
+    if (auctionsRoute && (!auctionsRoute.checks.auctions?.ready || !auctionsRoute.checks.auctions?.detailsVisible)) {
+        failures.push('/auctions: auction history did not load and refresh')
     }
 
     console.log(JSON.stringify(summary, null, 2))

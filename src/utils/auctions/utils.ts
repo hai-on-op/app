@@ -5,6 +5,7 @@ import { type QueryEnglishAuction } from '../graphql'
 
 type AuctionStatusProps = {
     auctionDeadline: IAuction['auctionDeadline']
+    bidExpiry?: IAuction['bidExpiry']
     winner: IAuction['winner']
     isClaimed: IAuction['isClaimed']
     englishAuctionType: IAuction['englishAuctionType']
@@ -18,35 +19,22 @@ export function getAuctionStatus(auction: AuctionStatusProps, auctionsData: Auct
             if (auction.isClaimed || auction.winner) return Status.COMPLETED
             return Status.LIVE
         }
-        case 'DEBT': {
-            if (auction.isClaimed) return Status.COMPLETED
-            if (auctionsData && bids.length > 1) {
-                const { createdAt } = bids[0]
-                const timeSinceBid = Date.now() / 1000 - parseInt(createdAt)
-                if (
-                    Date.now() > 1000 * parseInt(auction.auctionDeadline) ||
-                    timeSinceBid > auctionsData.debtAuctionHouseParams.bidDuration.toNumber()
-                ) {
-                    return Status.SETTLING
-                }
-            }
-            if (1000 * parseInt(auction.auctionDeadline) > Date.now()) return Status.LIVE
-            return Status.RESTARTING
-        }
+        case 'DEBT':
         case 'SURPLUS': {
             if (auction.isClaimed) return Status.COMPLETED
-            if (auctionsData && bids.length > 1) {
-                const { createdAt } = bids[0]
-                const timeSinceBid = Date.now() / 1000 - parseInt(createdAt)
-                if (
-                    Date.now() > 1000 * parseInt(auction.auctionDeadline) ||
-                    timeSinceBid > auctionsData.surplusAuctionHouseParams.bidDuration.toNumber()
-                ) {
-                    return Status.SETTLING
-                }
+            const now = Math.floor(Date.now() / 1000)
+            const deadline = Number(auction.auctionDeadline)
+            let bidExpiry = Number(auction.bidExpiry || 0)
+            // Older sources provide a bid timestamp rather than its contract-recorded expiry.
+            if (auction.bidExpiry === undefined && auctionsData && bids.length > 1) {
+                const params =
+                    auction.englishAuctionType === 'DEBT'
+                        ? auctionsData.debtAuctionHouseParams
+                        : auctionsData.surplusAuctionHouseParams
+                bidExpiry = Number(bids[0].createdAt) + params.bidDuration.toNumber()
             }
-            if (1000 * parseInt(auction.auctionDeadline) > Date.now()) return Status.LIVE
-            return Status.RESTARTING
+            if (bidExpiry > 0 && (now >= deadline || now >= bidExpiry)) return Status.SETTLING
+            return now < deadline ? Status.LIVE : Status.RESTARTING
         }
     }
 }

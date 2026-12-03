@@ -18,20 +18,22 @@ type AuctionTableProps = {
     sorting: Sorting
     setSorting: SetState<Sorting>
     isLoading: boolean
+    canAct: boolean
     error?: string
 }
-export function AuctionTable({ headers, rows, sorting, setSorting, isLoading, error }: AuctionTableProps) {
+export function AuctionTable({ headers, rows, sorting, setSorting, isLoading, canAct, error }: AuctionTableProps) {
     const {
         auctionModel: { selectedAuction },
     } = useStoreState((state) => state)
     const { auctionModel: auctionActions, popupsModel: popupsActions } = useStoreActions((actions) => actions)
 
     useEffect(() => {
-        popupsActions.toggleModal({
-            modal: 'auction',
-            isOpen: !!selectedAuction,
-        })
-    }, [selectedAuction, popupsActions])
+        if (selectedAuction && !canAct) {
+            auctionActions.setSelectedAuction(null)
+            popupsActions.setAuctionOperationPayload({ isOpen: false, type: '', auctionType: '' })
+        }
+        popupsActions.toggleModal({ modal: 'auction', isOpen: !!selectedAuction && canAct })
+    }, [canAct, selectedAuction, auctionActions, popupsActions])
 
     const [expandedId, setExpandedId] = useState<string>()
 
@@ -47,7 +49,7 @@ export function AuctionTable({ headers, rows, sorting, setSorting, isLoading, er
 
     return (
         <>
-            {!!selectedAuction && (
+            {!!selectedAuction && canAct && (
                 <AuctionModal
                     onClose={() => {
                         auctionActions.setSelectedAuction(null)
@@ -66,13 +68,16 @@ export function AuctionTable({ headers, rows, sorting, setSorting, isLoading, er
                 setSorting={setSorting}
                 loading={isLoading}
                 error={error}
+                errorContent="Auction data is unavailable."
                 isEmpty={!rows.length}
                 compactQuery="upToMedium"
                 rows={rows.slice(paging * ITEMS_PER_PAGE, (paging + 1) * ITEMS_PER_PAGE).map((auction) => {
-                    const key = `${auction.englishAuctionType}-${auction.sellToken}-${auction.auctionId}`
+                    const house = auction.auctionHouse || `${auction.englishAuctionType}-${auction.sellToken}`
+                    const key = `${house}-${auction.auctionId}`
                     return (
                         <AuctionTableRow
                             key={key}
+                            canAct={canAct}
                             headers={headers}
                             auction={auction}
                             container={TableRow}

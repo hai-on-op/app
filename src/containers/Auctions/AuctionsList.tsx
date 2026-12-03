@@ -1,8 +1,9 @@
 import type { AuctionEventType, TokenKey } from '~/types'
 import { useAuctionsData, useMediaQuery } from '~/hooks'
 
+import type { AuctionHistory } from '~/utils/auctions/history/load'
 import styled, { css } from 'styled-components'
-import { Flex, Text } from '~/styles'
+import { Flex, Text, HaiButton } from '~/styles'
 import { NavContainer } from '~/components/NavContainer'
 import { CheckboxButton } from '~/components/CheckboxButton'
 import { BrandedDropdown, DropdownOption } from '~/components/BrandedDropdown'
@@ -35,9 +36,12 @@ const auctionFilters: AuctionTypeFilter[] = [
 
 type AuctionsListProps = {
     isLoading: boolean
-    error?: string
+    history?: AuctionHistory
+    isError: boolean
+    canAct: boolean
+    onRetry: () => void
 }
-export function AuctionsList({ isLoading, error }: AuctionsListProps) {
+export function AuctionsList({ history, isLoading, isError, canAct, onRetry }: AuctionsListProps) {
     const {
         headers,
         rows,
@@ -52,7 +56,7 @@ export function AuctionsList({ isLoading, error }: AuctionsListProps) {
         saleAssets,
         saleAssetsFilter,
         setSaleAssetsFilter,
-    } = useAuctionsData()
+    } = useAuctionsData(history?.auctions)
 
     const isUpToMedium = useMediaQuery('upToMedium')
 
@@ -138,13 +142,25 @@ export function AuctionsList({ isLoading, error }: AuctionsListProps) {
                 </HeaderContainer>
             }
         >
+            {isError && (
+                <Flex role="status" $align="center" $gap={12} $padding="12px">
+                    <Text>
+                        {history
+                            ? `Live auction updates are unavailable. Showing history through Optimism block ${history.throughBlock.toLocaleString()}.`
+                            : 'Auction history could not be refreshed.'}
+                    </Text>
+                    <HaiButton onClick={onRetry}>Retry</HaiButton>
+                </Flex>
+            )}
+            {!isError && history && !canAct && <Text role="status">Checking for recent auctions…</Text>}
             <AuctionTable
                 headers={headers}
                 rows={rows}
                 sorting={sorting}
                 setSorting={setSorting}
                 isLoading={isLoading}
-                error={error}
+                canAct={canAct}
+                error={isError && !rows.length && !history ? 'unavailable' : undefined}
             />
         </NavContainer>
     )
