@@ -1,8 +1,8 @@
-import { REWARDS } from '~/utils/rewards'
+import { getVaultRewards } from './rewardCatalog'
 import type { BasisPointsNumber, VaultRewardSchedule } from '~/types/rewards'
 
-export function getVaultSchedule(symbol: string): VaultRewardSchedule[] {
-    const cfg = REWARDS.vaults[symbol as keyof typeof REWARDS.vaults] || {}
+export function getVaultSchedule(symbol: string, active?: boolean): VaultRewardSchedule[] {
+    const cfg = getVaultRewards(symbol, active)
     const entries = Object.entries(cfg) as Array<[string, number]>
     return entries
         .filter(([, amt]) => Number(amt) > 0)

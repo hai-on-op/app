@@ -348,15 +348,11 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
     }, [userKiteStaked, totalStakedAmount, haiVeloVeloLpUserStaked, haiVeloVeloLpTotalStaked])
 
     const haiVeloVeloLpBoostApr = useMemo(() => {
-        // Get individual APR components
-        const underlyingApr = haiVeloVeloLpAprData.underlyingApr * 100 // Convert to percentage
-        const incentivesApr = haiVeloVeloLpAprData.incentivesApr * 100 // Convert to percentage
-        const baseApr = haiVeloVeloLpAprData.netApr * 100 // Total base APR
-        const myBoost = haiVeloVeloLpBoostResult.lpBoost ?? 1
-
-        // Only apply boost to KITE incentives, not underlying APY
-        const boostedIncentivesApr = incentivesApr * myBoost
-        const myBoostedAPR = underlyingApr + boostedIncentivesApr
+        const incentivesApr = haiVeloVeloLpAprData.incentivesApr * 100
+        const baseApr = haiVeloVeloLpAprData.netApr * 100
+        // This multiplier applies to KITE. Funded HAI uses a separate, epoch-weighted vault + LP position.
+        const myBoost = incentivesApr > 0 ? haiVeloVeloLpBoostResult.lpBoost ?? 1 : 0
+        const myBoostedAPR = baseApr + incentivesApr * (Math.max(1, myBoost) - 1)
 
         return {
             baseAPR: baseApr,
@@ -366,7 +362,6 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
             totalBoostedValueParticipating: haiVeloVeloLpStakedTvlUsd,
         }
     }, [
-        haiVeloVeloLpAprData.underlyingApr,
         haiVeloVeloLpAprData.incentivesApr,
         haiVeloVeloLpAprData.netApr,
         haiVeloVeloLpBoostResult.lpBoost,

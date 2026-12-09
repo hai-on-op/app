@@ -19,7 +19,8 @@ import {
 import { fetchHaiVeloLatestTransferAmount } from '~/services/haiVeloService'
 import type { StakingConfig } from '~/types/stakingConfig'
 import { buildStakingService } from '~/services/stakingService'
-import { STAKING_REWARDS } from '~/utils/rewards'
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
+import { getStakingRewards } from '~/utils/rewards'
 
 const HAI_TOKEN_ADDRESS = import.meta.env.VITE_HAI_ADDRESS as string
 
@@ -57,6 +58,7 @@ export type LpStakingAprResult = {
  * @param config - Staking configuration for the LP pool
  */
 export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
+    const stakingRewards = getStakingRewards(useAeroRewardsActive())
     const provider = usePublicProvider()
     const { data: prices, loading: pricesLoading } = useStakePrices()
 
@@ -165,7 +167,7 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
         }
 
         // Get staking reward config for this pool
-        const stakingRewardConfig = STAKING_REWARDS[config.namespace as keyof typeof STAKING_REWARDS]
+        const stakingRewardConfig = stakingRewards[config.namespace as keyof typeof stakingRewards]
         const dailyKiteReward = stakingRewardConfig?.KITE ?? 0
         const kitePrice = prices.kitePrice ?? 0
         const haiPrice = prices.haiPrice ?? 1
@@ -262,6 +264,7 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
         // Fallback for unsupported pool types
         return defaultResult
     }, [
+        stakingRewards,
         loading,
         config,
         stats,

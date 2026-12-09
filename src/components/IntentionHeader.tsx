@@ -21,6 +21,7 @@ import { StakeStats } from '~/containers/Stake/Stats'
 import { WrapperAd, WrapperAdProps } from './WrapperAd'
 import { HaiVeloStats } from '~/containers/Vaults/HaiVeloStats'
 import { HaiAeroStats } from '~/containers/Vaults/HaiAeroStats'
+import { HAI_AERO_LP_STAKE_PATH } from '~/staking/configs/haiAeroAeroLp'
 import { kiteConfig } from '~/staking/configs/kite'
 import { haiBoldCurveLpConfig } from '~/staking/configs/haiBoldCurveLp'
 import { haiVeloVeloLpConfig } from '~/staking/configs/haiVeloVeloLp'
@@ -95,6 +96,12 @@ const typeOptions: BrandedSelectOption[] = [
         description: `Stake ${haiVeloVeloLpConfig.labels.token} to earn rewards.`,
     },
     {
+        label: 'Stake haiAERO/AERO LP',
+        value: HAI_AERO_LP_STAKE_PATH.slice(1),
+        icon: ['HAIAEROV2', 'AERO'],
+        description: 'Stake haiAERO/AERO LP tokens on Base.',
+    },
+    {
         label: 'Buy $HAI',
         value: '',
         icon: <img src={uniswapLogo} alt="" />,
@@ -129,6 +136,7 @@ export function IntentionHeader({ children }: IntentionHeaderProps) {
 
     const location = useLocation()
     const history = useHistory()
+    const isAeroLp = location.pathname === HAI_AERO_LP_STAKE_PATH
     const isAeroV2 = isAeroV2Route(location.pathname, location.search)
 
     const isUpToExtraSmall = useMediaQuery('upToExtraSmall')
@@ -149,6 +157,7 @@ export function IntentionHeader({ children }: IntentionHeaderProps) {
                 stakeConfig: undefined,
             }
         }
+        if (isAeroLp) return { type: Intention.STAKE, stats: undefined, stakeConfig: undefined }
         if (location.pathname.startsWith('/stake')) {
             let currentStakeConfig
             if (location.pathname === '/stake') {
@@ -204,7 +213,7 @@ export function IntentionHeader({ children }: IntentionHeaderProps) {
         }
 
         return { type: undefined, stats: undefined, stakeConfig: undefined }
-    }, [location.pathname, location.search, isAeroV2])
+    }, [location.pathname, location.search, isAeroV2, isAeroLp])
 
     // Build select options, including dedicated haiVELO and haiAERO entries after the primary borrow option
     const selectOptions: BrandedSelectOption[] = useMemo(() => {
@@ -257,6 +266,8 @@ export function IntentionHeader({ children }: IntentionHeaderProps) {
         ? 'Convert your VELO & veVELO into haiVELO to use as collateral while earning veVELO rewards. '
         : isHaiAeroOpen
         ? 'Use legacy AERO on Base to mint haiAERO v1, or manage your existing collateral on Optimism. '
+        : isAeroLp
+        ? 'Stake haiAERO/AERO LP tokens on Base. '
         : isLpStaking
         ? `Stake ${stakeConfig.labels.token} to earn rewards. `
         : baseCopy.subtitle
@@ -276,6 +287,8 @@ export function IntentionHeader({ children }: IntentionHeaderProps) {
         ? 'haiVELO'
         : isHaiAeroOpen
         ? 'haiAERO'
+        : isAeroLp
+        ? HAI_AERO_LP_STAKE_PATH.slice(1)
         : location.pathname === '/stake'
         ? 'stake'
         : location.pathname === '/stake/hai-bold-curve-lp'
@@ -301,7 +314,7 @@ export function IntentionHeader({ children }: IntentionHeaderProps) {
                 <Text>
                     {subtitle}
 
-                    {!isAeroV2 && (
+                    {!isAeroV2 && !isAeroLp && (
                         <Link href={ctaLink} $fontWeight={700}>
                             {cta}
                         </Link>

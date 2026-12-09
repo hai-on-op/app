@@ -1,7 +1,7 @@
-import type { BoostAPRData } from '~/types/system'
+import type { BoostAPRData, EarnCampaignDisplay } from '~/types/system'
 
 // Factory strategy interface - more flexible than the strict Strategy type
-interface BaseStrategy {
+interface BaseStrategy extends EarnCampaignDisplay {
     pair: string[]
     tvl: number | string
     apr: number | string

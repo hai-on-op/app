@@ -78,6 +78,7 @@ export const TOKEN_LOGOS = {
     // Aerodrome/Base tokens
     AERO: aeroImg,
     HAIAERO: haiAeroImg,
+    HAIAEROV2: haiAeroImg,
     'YV-VELO-ALETH-WETH': yvVeloAlethWethImg,
     'YV-VELO-MSETH-WETH': yvVeloMsethWethImg,
     'MOO-VELO-BOLD-LUSD': mooVeloBoldLusdImg,
@@ -163,6 +164,11 @@ export const tokenAssets: Record<string, Token> = {
         symbol: 'AERO',
         name: 'Aerodrome',
         icon: aeroImg,
+    },
+    HAIAEROV2: {
+        symbol: 'HAIAEROV2',
+        name: 'haiAERO v2',
+        icon: haiAeroImg,
     },
     HAIAERO: {
         symbol: 'HAIAERO',

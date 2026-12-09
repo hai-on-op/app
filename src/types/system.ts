@@ -31,9 +31,20 @@ export type BoostAPRData = {
     myBoostedAPR: number
 }
 
-export type Strategy = {
+export type EarnCampaignDisplay = {
+    label?: string
+    startsAt?: number
+    actionUnavailable?: string
+    aprUnavailable?: boolean
+    showBoostRange?: boolean
+    // When the Base LP has no verified USD valuation, show its staked token quantities.
+    lpStake?: { total: number; user: number }
+    rewardTokens?: TokenKey[]
+}
+
+export type Strategy = EarnCampaignDisplay & {
     pair: [TokenKey] | [TokenKey, TokenKey]
-    rewards: [EarnStrategyReward] | [EarnStrategyReward, EarnStrategyReward]
+    rewards: EarnStrategyReward[]
     tvl: string
     apr: number
     userPosition?: string
@@ -43,17 +54,17 @@ export type Strategy = {
     underlyingApr?: number
     stabilityFee?: number
 } & (
-    | {
-          earnPlatform?: undefined
-          earnAddress?: undefined
-          earnLink?: undefined
-      }
-    | {
-          earnPlatform: 'uniswap' | 'velodrome'
-          earnAddress: string
-          earnLink: string
-      }
-)
+        | {
+              earnPlatform?: undefined
+              earnAddress?: undefined
+              earnLink?: string
+          }
+        | {
+              earnPlatform: 'uniswap' | 'velodrome'
+              earnAddress: string
+              earnLink: string
+          }
+    )
 
 export type TokenAnalyticsData = AnalyticsData['tokenAnalyticsData'][string] & {
     symbol: string

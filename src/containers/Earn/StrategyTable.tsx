@@ -87,8 +87,13 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
         <Table
             headers={headers}
             headerContainer={TableHeader}
-            loading={loading && !error}
-            error={error}
+            loading={loading && !error && !rows.length}
+            error={rows.length ? undefined : error}
+            footer={
+                !!rows.length && (loading || error) ? (
+                    <Text role="status">{error ? 'Some market data is unavailable.' : 'Loading other markets…'}</Text>
+                ) : undefined
+            }
             errorContent="Unable to load earning strategies. Reload the page to try again."
             isEmpty={!rows.length}
             sorting={sorting}
@@ -98,6 +103,13 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                 (
                     {
                         pair,
+                        label,
+                        startsAt,
+                        actionUnavailable,
+                        aprUnavailable,
+                        showBoostRange,
+                        lpStake,
+                        rewardTokens,
                         rewards,
                         tvl,
                         userPosition,
@@ -110,20 +122,23 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                     },
                     i
                 ) => {
-                    // HAI-BOLD LP and haiVELO/VELO LP staking only rewards KITE
-                    const isHaiBoldLp = strategyType === 'stake' && pair.includes('BOLD')
-                    const isHaiVeloVeloLp =
-                        strategyType === 'stake' && pair.includes('HAIVELO') && pair.includes('VELO')
+                    const dailyRewards = rewards?.filter(({ emission }) => emission > 0) || []
                     const tokens: TokenKey[] =
-                        strategyType === 'borrow'
-                            ? ['KITE']
+                        rewardTokens ||
+                        (dailyRewards.length
+                            ? dailyRewards.map(({ token }) => token)
                             : earnPlatform === 'velodrome'
                             ? ['VELO']
-                            : isHaiBoldLp || isHaiVeloVeloLp
-                            ? ['KITE']
                             : strategyType === 'stake'
                             ? ['HAI', 'KITE', 'OP']
-                            : ['OP']
+                            : ['HAI'])
+                    const start =
+                        startsAt &&
+                        new Date(startsAt).toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            timeZone: 'UTC',
+                        })
 
                     return (
                         <Table.Row
@@ -137,22 +152,31 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                                         <Grid $columns="1fr min-content 12px" $align="center" $gap={12}>
                                             <Flex $justify="flex-start" $align="center" $gap={8}>
                                                 <TokenArray tokens={pair} hideLabel />
-                                                <Text $fontWeight={700}>
-                                                    {pair
-                                                        .map((t) =>
-                                                            strategyType === 'borrow' && t === 'HAIVELO'
-                                                                ? 'HAIVELOV1'
-                                                                : t
-                                                        )
-                                                        .join('/')}
-                                                </Text>
+                                                <Flex $column $align="flex-start" $gap={2}>
+                                                    <Text $fontWeight={700}>
+                                                        {label ||
+                                                            pair
+                                                                .map((t) =>
+                                                                    strategyType === 'borrow' && t === 'HAIVELO'
+                                                                        ? 'HAIVELOV1'
+                                                                        : t
+                                                                )
+                                                                .join('/')}
+                                                    </Text>
+                                                    {dailyRewards.length > 0 && (
+                                                        <Text $fontSize="0.8em">
+                                                            {dailyRewards
+                                                                .map(
+                                                                    ({ emission, token }) => `${emission} ${token}/day`
+                                                                )
+                                                                .join(' + ')}
+                                                            {start ? ` from ${start} UTC` : ''}
+                                                        </Text>
+                                                    )}
+                                                </Flex>
                                             </Flex>
                                             <RewardsTokenArray
-                                                tokens={
-                                                    strategyType == 'hold' || strategyType == 'deposit'
-                                                        ? ['HAI']
-                                                        : tokens
-                                                }
+                                                tokens={tokens}
                                                 tooltip={
                                                     <EarnEmissionTooltip
                                                         rewards={rewards}
@@ -174,7 +198,9 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                                     content: (
                                         <ComingSoon $justify="flex-start" active={!!earnPlatform && !earnAddress}>
                                             <Text $fontWeight={700}>
-                                                {tvl
+                                                {lpStake
+                                                    ? formatNumberWithStyle(lpStake.total, { maxDecimals: 4 }) + ' LP'
+                                                    : tvl
                                                     ? formatNumberWithStyle(tvl, {
                                                           style: 'currency',
                                                           maxDecimals: 1,
@@ -189,7 +215,9 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                                     content: (
                                         <ComingSoon $justify="flex-start" active={!!earnPlatform && !earnAddress}>
                                             <Text $fontWeight={700}>
-                                                {userPosition && userPosition !== '0'
+                                                {lpStake
+                                                    ? formatNumberWithStyle(lpStake.user, { maxDecimals: 4 }) + ' LP'
+                                                    : userPosition && userPosition !== '0'
                                                     ? formatNumberWithStyle(userPosition, {
                                                           style: 'currency',
                                                           maxDecimals: 1,
@@ -204,18 +232,23 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                                     content: (
                                         <Flex $width="100%" $justify="flex-start" $align="center" $gap={12}>
                                             <Text $fontWeight={700}>
-                                                {!!boostAPR && boostAPR.myBoost > 0
+                                                {showBoostRange
+                                                    ? '1–2×'
+                                                    : !aprUnavailable && !!boostAPR && boostAPR.myBoost > 0
                                                     ? formatNumberWithStyle(boostAPR.myBoost, {
                                                           maxDecimals: 2,
                                                           suffixed: false,
                                                       }) + 'x'
                                                     : '-'}
                                             </Text>
-                                            {!!boostAPR && boostAPR.myBoost > 0 && (
-                                                <BadgeWrapper>
-                                                    <Badge>BOOST</Badge>
-                                                </BadgeWrapper>
-                                            )}
+                                            {!aprUnavailable &&
+                                                !showBoostRange &&
+                                                !!boostAPR &&
+                                                boostAPR.myBoost > 0 && (
+                                                    <BadgeWrapper>
+                                                        <Badge>BOOST</Badge>
+                                                    </BadgeWrapper>
+                                                )}
                                         </Flex>
                                     ),
                                 },
@@ -225,7 +258,9 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                                             <div
                                                 style={{ flexDirection: 'row', display: 'flex', alignItems: 'center' }}
                                             >
-                                                {!!boostAPR && boostAPR.myBoost ? (
+                                                {aprUnavailable ? (
+                                                    <Text>—</Text>
+                                                ) : !!boostAPR && boostAPR.myBoost ? (
                                                     boostAPR.baseAPR === boostAPR.myBoostedAPR ? (
                                                         <Text $fontWeight={700}>
                                                             {formatNumberWithStyle(boostAPR.baseAPR / 100, {
@@ -300,7 +335,11 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                                 {
                                     content: (
                                         <Flex $width="100%" $justify="flex-end">
-                                            <StrategyTableButton earnPlatform={earnPlatform} earnLink={earnLink} />
+                                            {actionUnavailable ? (
+                                                <Text>{actionUnavailable}</Text>
+                                            ) : (
+                                                <StrategyTableButton earnPlatform={earnPlatform} earnLink={earnLink} />
+                                            )}
                                         </Flex>
                                     ),
                                     unwrapped: true,
@@ -403,8 +442,8 @@ function EarnEmissionTooltip({ rewards, earnPlatform, earnLink, strategyType, pa
             <Flex $width="140px" $column $justify="flex-end" $align="flex-start" $gap={4}>
                 <Text $fontWeight={700}>
                     {isHaiAero
-                        ? 'haiAERO depositors receive rewards in HAI based off the rewards the protocol receives from voting on Aerodrome proportional to their amount of haiAERO deposited.'
-                        : 'haiVELO depositors receive rewards in HAI based off the rewards the protocol receives from voting on Velodrome proportional to their amount of haiVELO deposited.'}
+                        ? 'Vaults with haiAERO v1 collateral share funded HAI rewards from Aerodrome voting.'
+                        : 'Vaults with haiVELO v1 or v2 collateral share funded HAI rewards from Velodrome voting.'}
                     <br />
                     <br />
                 </Text>
@@ -413,15 +452,20 @@ function EarnEmissionTooltip({ rewards, earnPlatform, earnLink, strategyType, pa
     }
 
     if (strategyType == 'stake') {
+        const isAeroLp = pair.includes('HAIAEROV2') && pair.includes('AERO')
         const isHaiBoldLp = pair.includes('BOLD')
         const isHaiVeloVeloLp = pair.includes('HAIVELO') && pair.includes('VELO')
         return (
             <Flex $width="140px" $column $justify="flex-end" $align="flex-start" $gap={4}>
                 <Text $fontWeight={700}>
-                    {isHaiBoldLp
-                        ? 'Stake HAI/BOLD LP tokens to earn KITE rewards.'
+                    {isAeroLp
+                        ? 'Stake haiAERO v2/AERO LP tokens on Base. Staked KITE on Optimism boosts your share of the daily campaign by up to 2×.'
+                        : isHaiBoldLp
+                        ? 'Stake HAI/BOLD LP tokens to earn a share of the daily KITE campaign.'
                         : isHaiVeloVeloLp
-                        ? 'Stake haiVELO/VELO LP tokens to earn KITE rewards.'
+                        ? rewards.some(({ token, emission }) => token === 'KITE' && emission > 0)
+                            ? 'Staked haiVELO/VELO LP shares daily KITE emissions and funded HAI rewards.'
+                            : 'Staked haiVELO/VELO LP shares funded HAI rewards with haiVELO vault depositors. Staked KITE boosts your combined position’s reward weight.'
                         : 'Stake KITE to earn protocol fees and boost your incentives.'}
                 </Text>
             </Flex>

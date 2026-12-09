@@ -1,4 +1,4 @@
-import { REWARDS as STATIC_REWARDS } from '~/utils/rewards'
+import { getVaultRewardRates, REWARDS as STATIC_REWARDS } from '~/utils/rewards'
 
 export interface VaultReward {
     [token: string]: number
@@ -8,8 +8,9 @@ export interface PoolReward {
     [token: string]: number
 }
 
-export function getVaultRewards(vaultId: string): VaultReward {
-    return STATIC_REWARDS.vaults[vaultId as keyof typeof STATIC_REWARDS.vaults] || STATIC_REWARDS.default
+export function getVaultRewards(vaultId: string, active?: boolean): VaultReward {
+    const rates = getVaultRewardRates(active)
+    return rates[vaultId as keyof typeof rates] || STATIC_REWARDS.default
 }
 
 export function getPoolRewards(poolAddress: string): PoolReward {

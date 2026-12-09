@@ -1,9 +1,11 @@
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
 import type { RewardToken } from '~/types/rewards'
 import { RewardsTokenArray } from '~/components/TokenArray'
 import { getVaultSchedule } from '~/services/rewards/vaultRewardsService'
 
 export function VaultRewardsBadge({ collateral }: { collateral: string }) {
-    const borrowTokens = getVaultSchedule(collateral).map(({ token }) => token)
+    const active = useAeroRewardsActive()
+    const borrowTokens = getVaultSchedule(collateral, active).map(({ token }) => token)
     const earnsHaiOnDeposit = ['HAIVELO', 'HAIVELOV2', 'HAIAERO'].includes(collateral)
     if (!earnsHaiOnDeposit && !borrowTokens.length) return null
 
