@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 
 import type { SetState, SortableHeader, Sorting } from '~/types'
-import { formatNumberWithStyle } from '~/utils'
+import { formatCollateralLabel, formatNumberWithStyle } from '~/utils'
 import { type CollateralStatWithInfo } from '~/hooks'
 
 import styled from 'styled-components'
@@ -45,7 +45,7 @@ export function CollateralStatsTable({ headers, rows, sorting, setSorting }: Col
                                         <Flex $align="center" $gap={8}>
                                             <TokenArray tokens={[token as any]} hideLabel />
                                             <div>
-                                                <Text $fontWeight={700}>{token}</Text>
+                                                <Text $fontWeight={700}>{formatCollateralLabel(token)}</Text>
                                                 {closedToNewVaults && (
                                                     <Text $fontSize="0.8em">Closed to new vaults</Text>
                                                 )}

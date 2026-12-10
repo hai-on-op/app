@@ -1,6 +1,6 @@
 import React from 'react'
 import type { ReactChildren, TokenKey } from '~/types'
-import { TOKEN_LOGOS } from '~/utils'
+import { formatCollateralLabel, TOKEN_LOGOS } from '~/utils'
 import { useStoreState } from '~/store'
 import { useAnalytics } from '~/providers/AnalyticsProvider'
 
@@ -118,7 +118,9 @@ export function TokenArray({ tokens, size = 32, label, hideLabel = false }: Toke
                         ? 'yvVelo-msETH-WETH'
                         : tokens[0] == 'MOO-VELO-BOLD-LUSD'
                         ? 'mooVelo-BOLD-LUSD'
-                        : label || (tokens.length === 1 ? tokens[0] : `${tokens[0]}/${tokens[1]}`)}
+                        : tokens.length === 1
+                        ? formatCollateralLabel(label || tokens[0])
+                        : label || `${tokens[0]}/${tokens[1]}`}
                 </Text>
             )}
         </Flex>

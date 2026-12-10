@@ -79,9 +79,9 @@ Set `VITE_HAI_AERO_V2_TEST_MODE=true` in `.env.development.local` when using the
 pair so the page clearly identifies the mainnet test environment. This flag only
 adds the notice; it does not change contract addresses or pause state.
 
-The existing haiAERO and haiVELO vault, reward and price configurations still refer
-to the legacy tokens. The v2 panel shows token amounts without assigning legacy
-collateral or reward data to the new token. Collateral onboarding is separate.
+On Optimism, haiAERO v2 can be used to borrow HAI. The SDK identifies it as
+`HAIAEROV2`, separate from the legacy `HAIAERO` vaults. Open a v2 vault at
+`/vaults/open?collateral=HAIAEROV2` or manage an existing one from My Vaults.
 The `/haiAERO` page shows only the haiAERO v2 tab, with Mint, Migrate, and Bridge
 actions inside it. Legacy haiAERO holders on Base can use **Migrate → Bridge old
 haiAERO to OP** to move their tokens to Optimism before migrating. This prerequisite

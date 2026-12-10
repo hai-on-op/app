@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { IVault, ReactChildren, TokenKey } from '~/types'
 import { useStoreState } from '~/store'
 import { useVault } from '~/providers/VaultProvider'
+import { formatCollateralLabel } from '~/utils/formatting'
 
 import styled from 'styled-components'
 import { CenteredFlex, Flex, type FlexProps, HaiButton, Text } from '~/styles'
@@ -46,7 +47,7 @@ export function ManageDropdown(props: FlexProps) {
                             lineHeight: '1.2',
                         }}
                     >
-                        {collateral.name}
+                        {formatCollateralLabel(collateral.name)}
                     </Text>
                     {!!vault && <Text $fontWeight={400}>#{vault.id}</Text>}
                     <Text>•</Text>
@@ -65,11 +66,11 @@ export function ManageDropdown(props: FlexProps) {
                         <VaultDropdownHeading>
                             <CenteredFlex $gap={8}>
                                 <TokenArray tokens={[symbol as TokenKey]} hideLabel size={28} />
-                                <Text>{symbol}</Text>
+                                <Text>{formatCollateralLabel(symbol)}</Text>
                             </CenteredFlex>
                             {symbols.includes(symbol) && (
                                 <IconButton
-                                    title={`Open New ${symbol} Vault`}
+                                    title={`Open New ${formatCollateralLabel(symbol)} Vault`}
                                     onClick={() => {
                                         setActiveVault({
                                             create: true,

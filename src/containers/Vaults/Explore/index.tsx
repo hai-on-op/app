@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { Status, formatNumberWithStyle } from '~/utils'
+import { Status, formatCollateralLabel, formatNumberWithStyle } from '~/utils'
 import { useStoreActions, useStoreState } from '~/store'
 import { useAllVaults, useMediaQuery } from '~/hooks'
 
@@ -132,7 +132,7 @@ export function VaultExplorer() {
                                                         })}
                                                     </Text>
                                                     <TokenArray tokens={[collateralToken as any]} hideLabel size={24} />
-                                                    <Text>{collateralToken}</Text>
+                                                    <Text>{formatCollateralLabel(collateralToken)}</Text>
                                                 </Table.ItemGrid>
                                             ),
                                         },

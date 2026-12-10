@@ -34,7 +34,7 @@ function vaultSize(vault: IVault) {
  */
 export function MinterPage({ protocolId, useTestnet = false }: MinterPageProps) {
     const config = getProtocolConfig(protocolId, useTestnet)
-    const collateralId = config.collateral.v2Id
+    const collateralId = protocolId === 'haiAero' && !useTestnet ? 'HAIAEROV2' : config.collateral.v2Id
 
     const { vaultModel: vaultActions } = useStoreActions((actions) => actions)
     const {

@@ -1,5 +1,6 @@
 import styled, { css } from 'styled-components'
 import { Text } from '~/styles'
+import { formatCollateralLabel } from '~/utils/formatting'
 import { BrandedDropdown, DropdownOption } from './BrandedDropdown'
 import { TokenArray } from './TokenArray'
 
@@ -25,7 +26,7 @@ export function CollateralDropdown({
                 <Text $fontWeight={400} $textAlign="left">
                     {label}
                     {': '}
-                    <strong>{selectedAsset || 'All'}</strong>
+                    <strong>{formatCollateralLabel(selectedAsset || 'All')}</strong>
                 </Text>
             }
         >
@@ -37,7 +38,7 @@ export function CollateralDropdown({
                     onClick={() => onSelect(token === 'All' ? undefined : token)}
                 >
                     {token !== 'All' && <TokenArray tokens={[token as any]} hideLabel />}
-                    <Text>{token}</Text>
+                    <Text>{formatCollateralLabel(token)}</Text>
                 </Option>
             ))}
         </BrandedDropdown>

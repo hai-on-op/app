@@ -5,6 +5,7 @@ import styled from 'styled-components'
 import { ArrowRight, CheckCircle, Clock } from 'react-feather'
 
 import { LazyConnectButton } from '~/components/LazyConnectButton'
+import { Link } from '~/components/Link'
 import { NumberInput } from '~/components/NumberInput'
 import { SelectInput } from '~/components/SelectInput'
 import { StatusLabel } from '~/components/StatusLabel'
@@ -17,6 +18,7 @@ type Mode = 'mint' | 'migrate' | 'bridge'
 
 type AeroV2PanelProps = {
     onLegacyBridge?: () => void
+    vaultLink?: { href: string; label: string }
     initialMode?: Mode
     initialSource?: LegacySourceId
 }
@@ -34,7 +36,12 @@ function sourceExplorer(chainId: number, hash: string) {
     return `https://${chainId === 8453 ? 'basescan.org' : 'optimistic.etherscan.io'}/tx/${hash}`
 }
 
-export function AeroV2Panel({ onLegacyBridge, initialMode = 'mint', initialSource = 'haiVeloV2' }: AeroV2PanelProps) {
+export function AeroV2Panel({
+    onLegacyBridge,
+    vaultLink,
+    initialMode = 'mint',
+    initialSource = 'haiVeloV2',
+}: AeroV2PanelProps) {
     const [mode, setMode] = useState<Mode>(initialMode)
     const [selectedChain, setSelectedChain] = useState<AeroV2ChainId>(8453)
     const [mintAsset, setMintAsset] = useState<'token' | 'nft'>('token')
@@ -260,10 +267,12 @@ export function AeroV2Panel({ onLegacyBridge, initialMode = 'mint', initialSourc
                             </Text>
                         </>
                     )}
-                    <Text $fontSize="0.8em">
-                        The new token name is haiAEROV2 and its symbol is haiAERO. Vault support for the new token is
-                        separate from this minting and migration flow.
-                    </Text>
+                    {vaultLink && import.meta.env.VITE_HAI_AERO_V2_TEST_MODE !== 'true' && (
+                        <Text>
+                            Use haiAERO v2 on Optimism as collateral to borrow HAI.{' '}
+                            <Link href={vaultLink.href}>{vaultLink.label}</Link>
+                        </Text>
+                    )}
                 </Summary>
 
                 <Card>
