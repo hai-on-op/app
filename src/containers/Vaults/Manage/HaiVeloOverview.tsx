@@ -213,7 +213,9 @@ export function HaiVeloOverview() {
                 />
                 <OverviewStat
                     value={
-                        hvBoost > 1 ? (
+                        !haiVeloStrategy || haiVeloStrategy.aprUnavailable ? (
+                            '—'
+                        ) : hvBoost > 1 ? (
                             <Flex $gap={8} $align="center">
                                 <Text $fontWeight={700} style={{ textDecoration: 'line-through', opacity: 0.5 }}>
                                     {formatNumberWithStyle(underlyingAPR, { style: 'percent', maxDecimals: 1 })}
@@ -230,7 +232,11 @@ export function HaiVeloOverview() {
                         )
                     }
                     label="Deposit APR"
-                    tooltip="Your boosted APR on haiVELO rewards"
+                    tooltip={
+                        haiVeloStrategy?.aprUnavailable
+                            ? 'Past HAI grants have no scheduled daily rate.'
+                            : 'Estimated APR on haiVELO deposit rewards'
+                    }
                 />
                 {/* Removed duplicate panel for Total haiVELO Deposited; represented by progress bar below */}
 

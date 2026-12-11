@@ -77,7 +77,18 @@ const minterVaultCollaterals = [
     'MOO-VELO-BOLD-LUSD',
 ]
 
-export function useMinterVaults(address?: string): MinterVaultsData {
+export function useHaiAeroBorrowerSnapshot(enabled: boolean) {
+    const borrowers = useRpcQuery({
+        queryKey: ['earn', 'HAIAEROV2', 'current-borrowers', NETWORK_ID],
+        queryFn: readHaiAeroBorrowers,
+        enabled: enabled && NETWORK_ID === 10,
+        staleTime: 15_000,
+        refetchInterval: 15_000,
+    })
+    return enabled && NETWORK_ID === 10 && borrowers.isSuccess ? borrowers.data : undefined
+}
+
+export function useMinterVaults(address?: string, includeAeroBorrowers = false): MinterVaultsData {
     const {
         data: vaultsData,
         loading: vaultsLoading,
@@ -102,14 +113,7 @@ export function useMinterVaults(address?: string): MinterVaultsData {
         nextFetchPolicy: 'cache-first',
     })
 
-    const borrowers = useRpcQuery({
-        queryKey: ['earn', 'HAIAEROV2', 'current-borrowers', NETWORK_ID],
-        queryFn: readHaiAeroBorrowers,
-        enabled: !!address && NETWORK_ID === 10,
-        staleTime: 15_000,
-        refetchInterval: 15_000,
-    })
-    const borrowerSnapshot = address && borrowers.isSuccess ? borrowers.data : undefined
+    const borrowerSnapshot = useHaiAeroBorrowerSnapshot(includeAeroBorrowers || !!address)
     const formattedData = useMemo(() => {
         const dataByCType: Record<string, VaultData> = {}
 

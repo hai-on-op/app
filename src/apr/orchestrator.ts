@@ -5,6 +5,7 @@ import { calculateHaiAeroDepositApr } from './calculators/haiAeroDeposit'
 import { calculateKiteStakingApr } from './calculators/kiteStaking'
 import { calculateVaultBorrowApr } from './calculators/vaultBorrow'
 import { calculateCurveLpStakingApr } from './calculators/curveLpStaking'
+import { getHaiAeroLpStrategy } from './calculators/haiAeroLpStaking'
 import { calculateVelodromeLpStakingApr } from './calculators/velodromeLpStaking'
 import { calculateVelodromeFarmApr } from './calculators/velodromeFarm'
 import { calculateHaiRewardShare } from '~/services/velodromePoolApr'
@@ -30,7 +31,8 @@ function userAmountFromMapping(mapping: Record<string, string>, address?: string
  */
 export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprResult> {
     const results: Record<string, StrategyAprResult> = {}
-    const { prices } = inputs
+    // Keep the existing $1 estimate on legacy strategies. A v2 borrowing APR requires the market quote.
+    const prices = { ...inputs.prices, hai: inputs.prices.hai || 1 }
 
     // ==================== PHASE 1: TVL COMPUTATION ====================
     const totalHaiVeloQty = sumMapping(inputs.haiVeloCollateralMapping)
@@ -87,7 +89,7 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
 
     // --- Strategy 2: haiVELO Deposit ---
     const userHaiVeloQty = userAmountFromMapping(inputs.haiVeloCollateralMapping, inputs.userAddress)
-    const haiVeloDepositDailyHai = haiVeloDailyHaiReward * (haiVeloShare || 1)
+    const haiVeloDepositDailyHai = haiVeloDailyHaiReward * haiVeloShare
     const haiVelo = calculateHaiVeloDepositApr({
         mapping: inputs.haiVeloCollateralMapping,
         boostMap: inputs.haiVeloBoostMap,
@@ -98,14 +100,17 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
         haiVeloVeloLpStakedTvl,
         userAddress: inputs.userAddress,
     })
+    const haiVeloBoost =
+        !inputs.historicalGrants && haiVeloDepositDailyHai > 0 && userHaiVeloQty > 0 ? haiVelo.boost : null
     results['haivelo-deposit'] = {
         id: 'haivelo-deposit',
         type: 'deposit',
         pair: ['HAIVELO'],
-        baseApr: haiVelo.baseApr,
-        components: haiVelo.components,
-        boost: haiVelo.boost,
-        effectiveApr: haiVelo.boost?.boostedApr ?? haiVelo.baseApr,
+        aprUnavailable: inputs.historicalGrants,
+        baseApr: inputs.historicalGrants ? 0 : haiVelo.baseApr,
+        components: inputs.historicalGrants ? [] : haiVelo.components,
+        boost: haiVeloBoost,
+        effectiveApr: inputs.historicalGrants ? 0 : haiVeloBoost?.boostedApr ?? haiVelo.baseApr,
         tvl: haiVelo.tvl,
         userPosition: haiVelo.userPosition,
         rewards: [{ token: 'HAI', emission: 0 }],
@@ -141,14 +146,17 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
         weeklyHaiReward: inputs.weeklyHaiRewardForHaiAero,
         userAddress: inputs.userAddress,
     })
+    const haiAeroBoost =
+        !inputs.historicalGrants && haiAeroDailyHaiReward > 0 && userHaiAeroQty > 0 ? haiAero.boost : null
     results['haiaero-deposit'] = {
         id: 'haiaero-deposit',
         type: 'deposit',
         pair: ['HAIAERO'],
-        baseApr: haiAero.baseApr,
-        components: haiAero.components,
-        boost: haiAero.boost,
-        effectiveApr: haiAero.boost?.boostedApr ?? haiAero.baseApr,
+        aprUnavailable: inputs.historicalGrants,
+        baseApr: inputs.historicalGrants ? 0 : haiAero.baseApr,
+        components: inputs.historicalGrants ? [] : haiAero.components,
+        boost: haiAeroBoost,
+        effectiveApr: inputs.historicalGrants ? 0 : haiAeroBoost?.boostedApr ?? haiAero.baseApr,
         tvl: haiAero.tvl,
         userPosition: haiAero.userPosition,
         rewards: [{ token: 'HAI', emission: 0 }],
@@ -239,6 +247,7 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
         const rewards = inputs.vaultRewards[cType.id] || { KITE: 0, OP: 0 }
         const userPositionDebt = userAmountFromMapping(vaultData.userDebtMapping, inputs.userAddress)
 
+        const haiUsd = cType.id === 'HAIAEROV2' ? inputs.prices.hai : prices.hai
         const vaultWithStaking = calculateVaultBorrowApr({
             collateralId: cType.id,
             userDebtMapping: vaultData.userDebtMapping,
@@ -247,7 +256,7 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
             totalMinted: vaultData.totalMinted,
             dailyKiteReward: rewards.KITE || 0,
             kitePrice: prices.kite,
-            haiPrice: prices.hai,
+            haiPrice: haiUsd,
             usersStakingData: (inputs as any)._usersStakingData || {},
             totalKiteStaked: inputs.totalKiteStaked,
             userAddress: inputs.userAddress,
@@ -279,19 +288,24 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
         // Assumes 200% collateral ratio (same as vault manage page fallback)
         const underlyingApr = inputs.underlyingAprs[cType.id] || 0
         const stabilityFee = inputs.stabilityFees[cType.id] || 0
-        const effectiveIncentivesApr = vaultWithStaking.boost?.boostedApr ?? vaultWithStaking.baseApr
+        const walletBoost = rewards.KITE > 0 && vaultWithStaking.userPosition > 0 ? vaultWithStaking.boost : null
+        const effectiveIncentivesApr = walletBoost?.boostedApr ?? vaultWithStaking.poolApr ?? vaultWithStaking.baseApr
         const assumedCR = 2.0 // 200% collateral ratio
         const collateralYield = assumedCR * underlyingApr
         const debtNetYield = effectiveIncentivesApr - stabilityFee
         const netApr = (collateralYield + debtNetYield) / (assumedCR + 1)
 
+        const aprUnavailable = cType.id === 'HAIAEROV2' && vaultWithStaking.poolApr === undefined
         results[`vault-${cType.id}`] = {
             id: `vault-${cType.id}`,
             type: 'borrow',
             pair: [assets?.symbol || cType.id],
+            poolApr: vaultWithStaking.poolApr,
+            aprUnavailable,
+            walletBoost: vaultWithStaking.walletBoost,
             baseApr: vaultWithStaking.baseApr,
             components: vaultWithStaking.components,
-            boost: vaultWithStaking.boost,
+            boost: walletBoost,
             effectiveApr: netApr,
             tvl: vaultWithStaking.tvl,
             userPosition: vaultWithStaking.userPosition,
@@ -303,13 +317,13 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
                     symbol: 'HAI (debt)',
                     totalAmount: vaultWithStaking.totalDebt,
                     userAmount: vaultWithStaking.walletDebt,
-                    priceUsd: prices.hai,
+                    priceUsd: haiUsd,
                     totalValueUsd: vaultWithStaking.tvl,
                     userValueUsd: vaultWithStaking.userPosition,
                 },
             ],
             rewardTokens: vaultRewardTokens,
-            netApr,
+            netApr: aprUnavailable ? undefined : netApr,
             underlyingApr,
             stabilityFee,
             loading: false,
@@ -317,21 +331,17 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
     }
 
     // --- Strategy 6: HAI-BOLD Curve LP Staking ---
-    const curveLp = calculateCurveLpStakingApr({
-        curveVApy: inputs.haiBoldLp.curveVApy,
-        dailyKiteReward: inputs.haiBoldLp.dailyKiteReward,
-        kitePrice: prices.kite,
-        totalStakedLp: inputs.haiBoldLp.totalStakedLp,
-        userStakedLp: inputs.haiBoldLp.userStakedLp,
-        lpPriceUsd: inputs.haiBoldLp.lpPriceUsd,
-        userKiteStaked: inputs.userKiteStaked,
-        totalKiteStaked: inputs.totalKiteStaked,
-    })
+    const aeroLp = inputs.haiAeroLp && getHaiAeroLpStrategy(inputs.haiAeroLp)
+    if (aeroLp) results[aeroLp.id] = aeroLp
+
+    const curveLp = calculateCurveLpStakingApr({ ...inputs.haiBoldLp, kitePrice: prices.kite })
     results['haibold-curve-lp'] = {
         id: 'haibold-curve-lp',
         type: 'stake',
         pair: ['HAI', 'BOLD'],
         baseApr: curveLp.baseApr,
+        poolApr: curveLp.poolApr,
+        aprUnavailable: inputs.haiBoldLp.dailyKiteReward > 0 && !(curveLp.tvl > 0 && prices.kite > 0),
         components: curveLp.components,
         boost: curveLp.boost,
         effectiveApr: curveLp.boost?.boostedApr ?? curveLp.baseApr,
@@ -376,10 +386,11 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
         id: 'haivelo-velo-lp',
         type: 'stake',
         pair: ['HAIVELO', 'VELO'],
-        baseApr: veloLp.baseApr,
-        components: veloLp.components,
+        aprUnavailable: inputs.historicalGrants,
+        baseApr: inputs.historicalGrants ? 0 : veloLp.baseApr,
+        components: inputs.historicalGrants ? [] : veloLp.components,
         boost: veloLp.boost,
-        effectiveApr: veloLp.boost?.boostedApr ?? veloLp.baseApr,
+        effectiveApr: inputs.historicalGrants ? 0 : veloLp.boost?.boostedApr ?? veloLp.baseApr,
         tvl: veloLp.tvl,
         userPosition: veloLp.userPosition,
         rewards: [{ token: 'KITE', emission: inputs.haiVeloVeloLp.dailyKiteReward }],

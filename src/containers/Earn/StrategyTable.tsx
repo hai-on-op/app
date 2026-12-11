@@ -1,5 +1,5 @@
 import type { SetState, SortableHeader, Sorting, Strategy, TokenKey } from '~/types'
-import { formatNumberWithStyle } from '~/utils'
+import { formatNumberWithStyle, formatRewardBoost } from '~/utils'
 import styled from 'styled-components'
 import { Flex, Grid, Text } from '~/styles'
 import { RewardsTokenArray, TokenArray } from '~/components/TokenArray'
@@ -238,9 +238,7 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                                     content: (
                                         <Flex $width="100%" $justify="flex-start" $align="center" $gap={12}>
                                             <Text $fontWeight={700}>
-                                                {boost && boost > 0
-                                                    ? formatNumberWithStyle(boost, { maxDecimals: 2 }) + 'x'
-                                                    : '—'}
+                                                {boost && boost > 0 ? formatRewardBoost(boost) : '—'}
                                             </Text>
                                             {boost !== undefined && boost > 0 && (
                                                 <BadgeWrapper>

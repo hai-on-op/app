@@ -1,5 +1,5 @@
 import type { TokenKey } from '~/types'
-import { Status } from '~/utils'
+import { formatRewardBoost, Status } from '~/utils'
 import { useMediaQuery } from '~/hooks'
 
 import styled, { css } from 'styled-components'
@@ -18,7 +18,7 @@ type OverviewStatProps = {
     isComingSoon?: boolean
     label: string
     labelOnTop?: boolean
-    tooltip?: string
+    tooltip?: React.ReactNode
     convertedValue?: string | number
     alert?: {
         value?: string
@@ -131,7 +131,11 @@ export function OverviewStat({
     )
 }
 
-type OverviewProgressStatProps = OverviewStatProps & ProgressIndicatorProps
+type OverviewProgressStatProps = Omit<OverviewStatProps, 'value' | 'simulatedValue'> &
+    Pick<ProgressIndicatorProps, 'colorLimits' | 'labels'> & {
+        value: number
+        simulatedValue?: number
+    }
 export function OverviewProgressStat({
     value,
     label,
@@ -141,55 +145,14 @@ export function OverviewProgressStat({
     simulatedValue,
     fullWidth = false,
     loading = false,
-    progress: progressProp,
-    simulatedProgress: simulatedProgressProp,
     colorLimits,
     labels,
     ...otherProps
 }: OverviewProgressStatProps) {
     const isUpToSmall = useMediaQuery('upToSmall')
 
-    // Ensure value is a number between 1 and 2
-    const clampedValue = Math.min(Math.max(Number(value) || 1, 1), 2)
-
-    // Format the value display with 'x' suffix
-    const formattedValue = `${clampedValue.toFixed(2)}x`
-
-    // Format simulatedValue with 'x' suffix if it exists
-    const formattedSimulatedValue = simulatedValue
-        ? typeof simulatedValue === 'number'
-            ? `${Math.min(Math.max(simulatedValue, 1), 2).toFixed(2)}x`
-            : simulatedValue.endsWith('x')
-            ? simulatedValue
-            : `${simulatedValue}x`
-        : undefined
-
-    // Create progress object if not provided
-    const progressObj = progressProp || {
-        progress: clampedValue - 1,
-        label: formattedValue,
-    }
-
-    // Create simulated progress object if not provided but simulatedValue exists
-    const simulatedProgressObj =
-        simulatedProgressProp ||
-        (formattedSimulatedValue
-            ? {
-                  progress: Number(formattedSimulatedValue.replace('x', '')) - 1,
-                  label: formattedSimulatedValue,
-              }
-            : undefined)
-
-    // Default colorLimits and labels if not provided
-    const defaultColorLimits = [0.25, 0.5, 0.75]
-    const defaultLabels = [
-        { progress: 0, label: '1x' },
-        { progress: 0.25, label: '1.25x' },
-        { progress: 0.5, label: '1.5x' },
-        { progress: 0.75, label: '1.75x' },
-        { progress: 1, label: '2x' },
-    ]
-
+    const formattedValue = formatRewardBoost(value)
+    const formattedSimulatedValue = simulatedValue === undefined ? undefined : formatRewardBoost(simulatedValue)
     return (
         <ProgressStatContainer $fullWidth={fullWidth}>
             <Flex $width="100%" $justify="space-between" $align="center">
@@ -226,10 +189,14 @@ export function OverviewProgressStat({
             </Flex>
             {!loading ? (
                 <ProgressIndicator
-                    progress={progressObj}
-                    simulatedProgress={simulatedProgressObj}
-                    colorLimits={colorLimits || defaultColorLimits}
-                    labels={labels || defaultLabels}
+                    progress={{ progress: value - 1, label: formattedValue }}
+                    simulatedProgress={
+                        simulatedValue === undefined
+                            ? undefined
+                            : { progress: simulatedValue - 1, label: formattedSimulatedValue }
+                    }
+                    colorLimits={colorLimits}
+                    labels={labels}
                     {...otherProps}
                 />
             ) : (

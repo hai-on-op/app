@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     addresses: vi.fn(),
     receipt: vi.fn(),
     refetch: vi.fn(),
+    rewardWeight: vi.fn(),
     switchChain: vi.fn(),
 }))
 
@@ -28,6 +29,7 @@ const iface = new utils.Interface([
     'function cancelWithdrawal()',
 ])
 const initial = () => ({
+    account: owner,
     wallet: tokens('2'),
     allowance: tokens('0'),
     staked: tokens('0'),
@@ -43,6 +45,8 @@ let state = initial()
 let address: string | undefined
 let network: number
 let queryClient: QueryClient
+
+vi.mock('~/hooks/staking/useEarnLpBoosts', () => ({ useLpRewardWeight: mocks.rewardWeight }))
 
 vi.mock('~/hooks/staking/useHaiAeroLpPosition', async () => ({
     ...(await vi.importActual<typeof import('~/hooks/staking/useHaiAeroLpPosition')>(
@@ -92,11 +96,22 @@ describe('Base haiAERO/AERO LP staking', () => {
         address = owner
         network = base.id
         queryClient = new QueryClient()
+        mocks.rewardWeight.mockReturnValue({ boost: undefined })
         mocks.addresses.mockResolvedValue([owner])
         mocks.send.mockResolvedValue('0x' + 'a'.repeat(64))
         mocks.receipt.mockResolvedValue({ status: 'success' })
     })
     afterEach(cleanup)
+
+    it('displays the same wallet-specific reward boost as Earn for active and pending LP', () => {
+        state.staked = tokens('65')
+        state.pending = tokens('10')
+        mocks.rewardWeight.mockReturnValue({ boost: 1.0028756 })
+        render(page())
+        expect(mocks.rewardWeight).toHaveBeenCalledWith(owner, 'haiAero', true, false)
+        expect(screen.getByText('My LP reward boost')).toBeTruthy()
+        expect(screen.getByText('1.0029×')).toBeTruthy()
+    })
 
     it('gates wallet writes and switches to Base', async () => {
         address = undefined
@@ -136,7 +151,9 @@ describe('Base haiAERO/AERO LP staking', () => {
         state.staked = state.pending = state.receiptBalance = tokens('1')
         rerender(page())
         expect(button('Approve receipt tokens').disabled).toBe(true)
-        expect(screen.getByText(/restarts the .* cooldown/)).toBeTruthy()
+        expect(
+            screen.getByText('If you add more LP to this withdrawal, the full pending amount unlocks 5 minutes later.')
+        ).toBeTruthy()
         enter('0.5', 'Amount to unstake')
         await click('Add to withdrawal')
         expected(pool.manager, 'initiateWithdrawal', [tokens('0.5')])

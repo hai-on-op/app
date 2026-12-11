@@ -22,6 +22,7 @@ import { useStakeAccount } from '~/hooks/staking/useStakeAccount'
 import { useStakeStats } from '~/hooks/staking/useStakeStats'
 import { useLpTvl } from '~/hooks/staking/useLpTvl'
 import { useLpStakingApr } from '~/hooks/staking/useLpStakingApr'
+import { useAeroLpRewardInputs } from '~/hooks/staking/useEarnLpBoosts'
 import { SYSTEMSTATE_QUERY, ALL_COLLATERAL_TYPES_QUERY } from '~/utils/graphql/queries'
 import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
 import { getVaultRewardRates, getStakingRewards } from '~/utils/rewards'
@@ -34,7 +35,6 @@ import { getRatePercentage } from '~/utils'
 
 // New query wrappers
 import { useWeeklyHaiRewardForHaiVelo, useWeeklyHaiRewardForHaiAero } from './queries/useWeeklyHaiReward'
-import { useCurvePoolData } from './queries/useCurveApy'
 
 const HAI_TOKEN_ADDRESS = import.meta.env.VITE_HAI_ADDRESS as string
 const KITE_TOKEN_ADDRESS = import.meta.env.VITE_KITE_ADDRESS as string
@@ -44,7 +44,7 @@ const OP_TOKEN_ADDRESS = import.meta.env.VITE_OP_ADDRESS as string
  * Internal hook that assembles all data sources and calls the orchestrator.
  * This is the bridge between React hooks and the pure orchestrator function.
  */
-export function useAprEngine(): AprContextValue {
+export function useAprEngine(analyticsOverview = false): AprContextValue {
     const active = useAeroRewardsActive()
     const vaultRewards = getVaultRewardRates(active)
     const stakingRewards = getStakingRewards(active)
@@ -79,7 +79,7 @@ export function useAprEngine(): AprContextValue {
     } = useStoreState((state) => state)
 
     // Minter vaults
-    const { data: minterVaultsData, loading: minterLoading } = useMinterVaults(address)
+    const { data: minterVaultsData, loading: minterLoading } = useMinterVaults(address, analyticsOverview)
 
     // HAI balance
     const haiBalance = useBalance('HAI')
@@ -111,24 +111,6 @@ export function useAprEngine(): AprContextValue {
     // Staking data
     const { data: stakingAccount } = useStakeAccount(address as `0x${string}`)
 
-    // LP staking data - HAI-BOLD Curve
-    const haiBoldLpService = useMemo(
-        () =>
-            buildStakingService(
-                haiBoldCurveLpConfig.addresses.manager as `0x${string}`,
-                undefined,
-                haiBoldCurveLpConfig.decimals
-            ),
-        []
-    )
-    const { data: haiBoldLpAccount } = useStakeAccount(
-        address as `0x${string}`,
-        haiBoldCurveLpConfig.namespace,
-        haiBoldLpService
-    )
-    const { data: haiBoldLpStats } = useStakeStats(haiBoldCurveLpConfig.namespace, haiBoldLpService)
-    const curveData = useCurvePoolData(haiBoldCurveLpConfig.tvl?.poolAddress)
-
     // LP staking data - haiVELO/VELO
     const haiVeloVeloLpService = useMemo(
         () =>
@@ -149,6 +131,14 @@ export function useAprEngine(): AprContextValue {
 
     // Use the SAME hooks the Earn page uses for LP APR — single source of truth
     const haiBoldLpAprData = useLpStakingApr(haiBoldCurveLpConfig)
+    const haiAeroLp = useAeroLpRewardInputs(
+        address,
+        {
+            kitePriceUsd: Number(velodromePricesData?.KITE?.raw),
+            dailyKite: stakingRewards['lp-hai-aero-aero'].KITE,
+        },
+        analyticsOverview
+    )
     const haiVeloVeloLpAprData = useLpStakingApr(haiVeloVeloLpConfig)
 
     // Underlying collateral APR for all vault collateral types (Lido, Beefy, Yearn, etc.)
@@ -176,11 +166,19 @@ export function useAprEngine(): AprContextValue {
     }, [liquidationData, vaultCollateralTypes])
 
     // ==================== LOADING STATE ====================
-    const coreDataLoaded = !pricesLoading && !systemLoading && !collateralLoading && !veloLoading && !minterLoading
-
+    // Analytics renders each strategy as its inputs arrive. A slow legacy index
+    // must not hold up a verified Base LP or Optimism borrower snapshot.
+    const coreDataLoaded = !pricesLoading && !systemLoading
     const stakingDataLoaded = Object.keys(usersStakingData).length > 0 && Number(totalStaked) > 0
-
-    const loading = !coreDataLoaded || !stakingDataLoaded || haiVeloMappingLoading || haiAeroMappingLoading
+    const loading =
+        !coreDataLoaded ||
+        (!analyticsOverview &&
+            (collateralLoading ||
+                veloLoading ||
+                minterLoading ||
+                !stakingDataLoaded ||
+                haiVeloMappingLoading ||
+                haiAeroMappingLoading))
 
     // ==================== ASSEMBLE INPUTS ====================
     const strategies = useMemo((): Record<string, StrategyAprResult> => {
@@ -210,8 +208,9 @@ export function useAprEngine(): AprContextValue {
         const haiVeloVeloRewards = stakingRewards['lp-hai-velo-velo']
 
         const inputs: AprInputs = {
+            historicalGrants: active,
             prices: {
-                hai: haiPrice,
+                hai: haiMarketPriceUsd,
                 kite: kitePrice,
                 velo: veloPrice,
                 op: opPrice,
@@ -243,13 +242,14 @@ export function useAprEngine(): AprContextValue {
             haiAeroCollateralMapping: haiAeroCollateralMapping || {},
             haiAeroBoostMap: haiAeroBoostMap || {},
             haiAeroPrice: Number(haiAeroPrice),
+            haiAeroLp: analyticsOverview ? haiAeroLp : undefined,
             weeklyHaiRewardForHaiAero: weeklyHaiRewardHaiAero || 0,
 
-            haiBoldLp: {
-                totalStakedLp: Number(haiBoldLpStats?.totalStaked || 0),
-                userStakedLp: Number(haiBoldLpAccount?.stakedBalance || 0),
-                lpPriceUsd: curveData.lpPriceUsd || 0,
-                curveVApy: haiBoldLpAprData.underlyingApr, // from useLpStakingApr (same as Earn page)
+            haiBoldLp: haiBoldLpAprData.curve?.input ?? {
+                totalStakedLp: 0,
+                userStakedLp: 0,
+                lpPriceUsd: 0,
+                curveVApy: 0,
                 dailyKiteReward: haiBoldRewards.KITE,
             },
 
@@ -280,6 +280,7 @@ export function useAprEngine(): AprContextValue {
 
         return computeAllAprs(inputs)
     }, [
+        active,
         vaultRewards,
         stakingRewards,
         loading,
@@ -299,14 +300,12 @@ export function useAprEngine(): AprContextValue {
         haiAeroBoostMap,
         weeklyHaiRewardHaiAero,
         aeroPriceUsd,
-        haiBoldLpAccount,
-        haiBoldLpStats,
-        haiBoldLpAprData.underlyingApr,
-        curveData,
+        haiAeroLp,
+        analyticsOverview,
+        haiBoldLpAprData.curve,
         haiVeloVeloLpAccount,
         haiVeloVeloLpStats,
         haiVeloVeloLpAprData.haiRewardsApr,
-        haiVeloVeloLpAprData.underlyingApr,
         haiVeloVeloLpPriceUsd,
         haiVeloVeloPoolTvlUsd,
         minterVaultsData,

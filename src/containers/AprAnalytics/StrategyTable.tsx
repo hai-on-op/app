@@ -2,12 +2,17 @@ import { useMemo, useState } from 'react'
 import type { StrategyAprResult } from '~/apr/types'
 import {
     formatApr,
+    formatNumber,
+    unpricedBorrowToken,
     formatUsd,
     formatBoost,
     getStrategyLabel,
     getStrategyTypeLabel,
     getBoostColor,
     getAprColor,
+    estimateDailyRewardsUsd,
+    estimateUserDailyRewardsUsd,
+    displayedApr,
     sortByTvl,
     sortByApr,
 } from './utils'
@@ -30,13 +35,15 @@ export function StrategyTable({ strategies, onStrategyClick }: Props) {
         const list = [...strategies]
         switch (sortKey) {
             case 'tvl':
-                return list.sort((a, b) => b.tvl - a.tvl)
+                return list.sort(sortByTvl)
             case 'apr':
-                return list.sort((a, b) => b.effectiveApr - a.effectiveApr)
+                return list.sort(sortByApr)
             case 'position':
                 return list.sort((a, b) => b.userPosition - a.userPosition)
             case 'boost':
-                return list.sort((a, b) => (b.boost?.myBoost || 1) - (a.boost?.myBoost || 1))
+                return list.sort(
+                    (a, b) => (b.walletBoost ?? b.boost?.myBoost ?? 1) - (a.walletBoost ?? a.boost?.myBoost ?? 1)
+                )
             default:
                 return list
         }
@@ -71,11 +78,11 @@ export function StrategyTable({ strategies, onStrategyClick }: Props) {
                 <tbody>
                     {sorted.map((strategy) => {
                         const boost = strategy.boost
-                        const dailyReward = (strategy.baseApr * strategy.tvl) / 365
-                        const userDailyReward =
-                            strategy.userPosition > 0
-                                ? ((boost?.boostedApr ?? strategy.baseApr) * strategy.userPosition) / 365
-                                : 0
+                        const multiplier = strategy.walletBoost ?? boost?.myBoost
+                        const unpriced = unpricedBorrowToken(strategy)
+                        const dailyReward = estimateDailyRewardsUsd(strategy)
+                        const userDailyReward = estimateUserDailyRewardsUsd(strategy)
+                        const shownApr = displayedApr(strategy)
 
                         return (
                             <ClickableRow key={strategy.id} onClick={() => onStrategyClick?.(strategy.id)}>
@@ -92,20 +99,34 @@ export function StrategyTable({ strategies, onStrategyClick }: Props) {
                                 <Td>
                                     <Badge>{getStrategyTypeLabel(strategy.type)}</Badge>
                                 </Td>
-                                <Td $align="right">{formatUsd(strategy.tvl)}</Td>
-                                <Td $align="right" $color={strategy.userPosition > 0 ? '#22d3ee' : undefined}>
-                                    {strategy.userPosition > 0 ? formatUsd(strategy.userPosition) : '-'}
+                                <Td $align="right">
+                                    {unpriced
+                                        ? unpriced.totalAmount > 0
+                                            ? `${formatNumber(unpriced.totalAmount)} HAI`
+                                            : '—'
+                                        : formatUsd(strategy.tvl)}
                                 </Td>
-                                <Td $align="right">{formatApr(strategy.baseApr)}</Td>
+                                <Td $align="right" $color={strategy.userPosition > 0 ? '#22d3ee' : undefined}>
+                                    {unpriced && unpriced.userAmount > 0
+                                        ? `${formatNumber(unpriced.userAmount)} HAI`
+                                        : strategy.userPosition > 0
+                                        ? formatUsd(strategy.userPosition)
+                                        : '-'}
+                                </Td>
+                                <Td $align="right">{strategy.aprUnavailable ? '—' : formatApr(strategy.baseApr)}</Td>
                                 <Td
                                     $align="right"
-                                    $color={boost && boost.myBoost > 1 ? getBoostColor(boost.myBoost) : undefined}
+                                    $color={multiplier && multiplier > 1 ? getBoostColor(multiplier) : undefined}
                                 >
-                                    {boost ? formatBoost(boost.myBoost) : '-'}
+                                    {multiplier ? formatBoost(multiplier) : '-'}
                                 </Td>
-                                <Td $align="right" $color={getAprColor(strategy.effectiveApr)}>
+                                <Td $align="right" $color={getAprColor(shownApr)}>
                                     <Text $fontWeight={700} $fontSize="0.9rem">
-                                        {formatApr(strategy.effectiveApr)}
+                                        {strategy.aprUnavailable
+                                            ? '—'
+                                            : `${formatApr(shownApr)}${
+                                                  strategy.poolApr !== undefined && !boost ? ' pool APR' : ''
+                                              }`}
                                     </Text>
                                 </Td>
                                 <Td $align="right">
@@ -124,8 +145,10 @@ export function StrategyTable({ strategies, onStrategyClick }: Props) {
                                 </Td>
                                 <Td $align="right">
                                     <Flex $column $gap={2} $align="flex-end">
-                                        <Text $fontSize="0.8rem">{formatUsd(dailyReward)}</Text>
-                                        {userDailyReward > 0 && (
+                                        <Text $fontSize="0.8rem">
+                                            {strategy.aprUnavailable ? '—' : formatUsd(dailyReward)}
+                                        </Text>
+                                        {userDailyReward !== undefined && (
                                             <Text $fontSize="0.7rem" $color="#22d3ee">
                                                 You: {formatUsd(userDailyReward)}
                                             </Text>

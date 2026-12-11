@@ -15,7 +15,7 @@ interface VelodromeLpStakingInput {
 interface VelodromeLpStakingResult {
     baseApr: number // decimal
     components: AprComponent[]
-    boost: BoostData
+    boost: BoostData | null
     tvl: number
     userPosition: number
 }
@@ -78,19 +78,22 @@ export function calculateVelodromeLpStakingApr(input: VelodromeLpStakingInput): 
             {
                 source: 'kite-incentives',
                 apr: incentivesApr,
-                boosted: true,
+                boosted: dailyKiteReward > 0 && userStakedLp > 0,
                 label: 'KITE Incentives',
             },
         ],
-        boost: {
-            myBoost,
-            baseApr: netApr,
-            boostedApr: boostedNetApr,
-            totalBoostedValueParticipating: totalStakedValueUsd,
-            myValueParticipating: userPositionUsd,
-            myBoostedValueParticipating: userPositionUsd * myBoost,
-            myBoostedShare: totalStakedValueUsd > 0 ? (userPositionUsd * myBoost) / totalStakedValueUsd : 0,
-        },
+        boost:
+            dailyKiteReward > 0 && userStakedLp > 0
+                ? {
+                      myBoost,
+                      baseApr: netApr,
+                      boostedApr: boostedNetApr,
+                      totalBoostedValueParticipating: totalStakedValueUsd,
+                      myValueParticipating: userPositionUsd,
+                      myBoostedValueParticipating: userPositionUsd * myBoost,
+                      myBoostedShare: totalStakedValueUsd > 0 ? (userPositionUsd * myBoost) / totalStakedValueUsd : 0,
+                  }
+                : null,
         tvl: totalStakedValueUsd,
         userPosition: userPositionUsd,
     }

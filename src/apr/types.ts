@@ -56,7 +56,11 @@ export interface StrategyAprResult {
     type: StrategyType
     pair: string[]
     baseApr: DecimalAPR
+    /** Pool-average APR on the raw participating balance. Wallet APR uses the verified reward weights. */
+    poolApr?: DecimalAPR
     components: AprComponent[]
+    aprUnavailable?: boolean
+    walletBoost?: number
     boost: BoostData | null
     effectiveApr: DecimalAPR
     tvl: number
@@ -143,7 +147,19 @@ export interface LpPoolInput {
     dailyKiteReward: number
 }
 
+export interface AeroLpRewardInput {
+    total?: bigint
+    user?: bigint
+    unitPrice?: number
+    kitePriceUsd?: number
+    dailyKite?: number
+    boost?: number
+    weightedStake?: number
+}
+
 export interface CurveLpInput extends LpPoolInput {
+    walletBoost?: number
+    weightedStake?: number
     curveVApy: number
 }
 
@@ -172,6 +188,8 @@ export interface AprInputs {
     stakingRewardRates: Array<{ rpToken: string; rpRate: BigNumber }>
     tokenPricesByAddress: Record<string, number>
 
+    historicalGrants?: boolean
+
     // haiVELO deposit data
     haiVeloCollateralMapping: Record<string, string>
     haiVeloBoostMap: Record<string, number>
@@ -185,6 +203,7 @@ export interface AprInputs {
     weeklyHaiRewardForHaiAero: number
 
     // LP staking data
+    haiAeroLp?: AeroLpRewardInput
     haiBoldLp: CurveLpInput
     haiVeloVeloLp: VelodromeLpInput
 

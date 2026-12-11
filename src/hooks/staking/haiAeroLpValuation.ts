@@ -1,5 +1,6 @@
 import { formatEther, parseAbi, parseEther } from 'viem'
 import { base } from 'viem/chains'
+import type { AeroLpRewardInput } from '~/apr/types'
 
 import { haiAeroAeroLp as pool } from '~/staking/configs/haiAeroAeroLp'
 import { baseStakingClient } from './useHaiAeroLpPosition'
@@ -57,15 +58,7 @@ export async function readAeroLpMarket() {
     return { aeroPerLp, timestamp: Number(timestamp) }
 }
 
-export function estimateAeroLpReturns(inputs: {
-    total?: bigint
-    user?: bigint
-    unitPrice?: number
-    kitePriceUsd?: number
-    dailyKite?: number
-    boost?: number
-    weightedStake?: number
-}) {
+export function estimateAeroLpReturns(inputs: AeroLpRewardInput) {
     const { total, user, unitPrice, kitePriceUsd, dailyKite, boost, weightedStake } = inputs
     const usd = (amount?: bigint) => {
         if (amount === undefined) return undefined

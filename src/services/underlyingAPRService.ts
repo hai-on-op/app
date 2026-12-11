@@ -3,6 +3,7 @@ import { BigNumber } from 'ethers'
 // import { client } from '~/utils/graphql/client'
 // import { gql } from '@apollo/client'
 // import { findBlockNumberByTimestamp, fetchHaiVeloTotalsAtBlock } from '~/services/haivelo/dataSources'
+import { aeroRewardsActive } from '~/utils/rewards'
 import { VITE_MAINNET_PUBLIC_RPC } from '~/utils'
 import {
     // HAI_VELO_ADDRESSES,
@@ -11,6 +12,10 @@ import {
     fetchHaiVeloLatestTransferAmount,
 } from '~/services/haiVeloService'
 import { HAI_AERO_DEPOSITER_ADDRESS } from '~/services/minterProtocol/registry'
+
+export function hasHistoricalDepositGrant(collateralType: string, active = aeroRewardsActive()) {
+    return active && ['HAIVELO', 'HAIVELOV2', 'HAIVELO_V2', 'HAIAERO'].includes(collateralType.toUpperCase())
+}
 
 const HAIVELO_DEPOSITER = HAIVELO_V1_DEPOSITER_ADDRESS
 const REWARD_DISTRIBUTOR = HAI_REWARD_DISTRIBUTOR_ADDRESS
@@ -494,6 +499,10 @@ export class UnderlyingAPRService {
     }
 
     async getUnderlyingAPR(collateralType: string, data?: Partial<UnderlyingAPRData>): Promise<UnderlyingAPRResult> {
+        // Legacy HAI transfers are one-off grants. Their last payout cannot establish an ongoing vault yield.
+        if (hasHistoricalDepositGrant(collateralType)) {
+            return { collateralType, underlyingAPR: 0, lastUpdated: new Date() }
+        }
         // Check cache first
         const cacheKey = `${collateralType}_${JSON.stringify(data || {})}`
         const cached = this.cache.get(cacheKey)

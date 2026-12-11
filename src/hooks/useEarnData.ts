@@ -5,6 +5,7 @@ import { useMinterVaults } from './useMinterVaults'
 import { useVelodrome, useVelodromePositions } from './useVelodrome'
 import { useVelodromePrices } from '~/providers/VelodromePriceProvider'
 import { useStrategyData } from './useStrategyData'
+import type { EarnBoostAPR } from '~/types/system'
 import { useStoreState } from '~/store'
 import { useStakingData } from '~/hooks/useStakingData'
 import { BigNumber } from 'ethers'
@@ -62,7 +63,7 @@ interface EarnDataState {
               haiVelo?: { tvl: number; userPosition: number; boostApr: unknown; weeklyHaiReward?: number }
               haiAero?: { tvl: number; userPosition: number; boostApr: unknown; weeklyHaiReward?: number }
               kiteStaking?: { tvl: number; userPosition: number; apr: number }
-              haiBoldLp?: { tvl: number; userPosition: number; apr: number; boostApr: unknown; loading: boolean }
+              haiBoldLp?: { tvl: number; userPosition: number; apr: number; boostApr?: EarnBoostAPR; loading: boolean }
               haiVeloVeloLp?: {
                   tvl: number
                   userPosition: number

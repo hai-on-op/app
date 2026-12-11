@@ -6,17 +6,21 @@ import { DashedContainerStyle, type DashedContainerProps, Flex, Text } from '~/s
 import { Section, SectionHeader } from './index'
 
 type Props = {
+    reportedBoosts: Record<string, number>
+    includesPartial: boolean
     user: AggregatedUser
 }
 
-export function BoostSection({ user }: Props) {
-    const boostEntries = Object.entries(user.avgBoosts).filter(([, v]) => v > 0)
+export function BoostSection({ user, reportedBoosts, includesPartial }: Props) {
+    const boostEntries = Object.entries(reportedBoosts).filter(([, v]) => v > 0)
 
     if (boostEntries.length === 0) return null
 
     return (
         <Section>
-            <SectionHeader>BOOST OVERVIEW (30-DAY AVG)</SectionHeader>
+            <SectionHeader>
+                {includesPartial ? 'AVERAGE REPORTED BOOST BY STRATEGY' : 'AVERAGE CLOSING BOOST BY STRATEGY'}
+            </SectionHeader>
             <BoostContainer $borderOpacity={0.2}>
                 {boostEntries.map(([key, value]) => (
                     <BoostRow key={key}>

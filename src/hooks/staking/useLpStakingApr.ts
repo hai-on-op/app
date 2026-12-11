@@ -1,5 +1,10 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useAccount } from 'wagmi'
+import { formatEther } from 'viem'
+import { useLpRewardWeight } from './useEarnLpBoosts'
+import { calculateCurveLpStakingApr } from '~/apr/calculators/curveLpStaking'
+import type { CurveLpInput } from '~/apr/types'
 import { usePublicProvider } from '~/hooks'
 import { useVelodrome } from '~/hooks/useVelodrome'
 import { useVelodromePrices } from '~/providers/VelodromePriceProvider'
@@ -7,7 +12,7 @@ import { useStakePrices } from './useStakePrices'
 import { useStakeStats } from './useStakeStats'
 import { useHaiVeloStats } from '~/hooks/haivelo/useHaiVeloStats'
 import { formatNumberWithStyle } from '~/utils'
-import { fetchCurvePoolApr, calculateKiteIncentivesApr as calculateCurveKiteApr } from '~/services/curvePoolApr'
+import { fetchCurvePoolApr } from '~/services/curvePoolApr'
 import { fetchCurveLpTvlForOptimismLp } from '~/services/curveLpTvl'
 import {
     calculateVelodromeLpValueFromPool,
@@ -22,7 +27,14 @@ import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
 import { getStakingRewards } from '~/utils/rewards'
 
 export type LpStakingAprResult = {
+    curve?: {
+        input: CurveLpInput
+        result: ReturnType<typeof calculateCurveLpStakingApr>
+        kiteUser?: bigint
+        kiteTotal?: bigint
+    }
     loading: boolean
+    aprUnavailable?: boolean
     underlyingApr: number // Curve pool vAPY as a decimal
     haiRewardsApr: number // HAI rewards APR for Velodrome pools (shared with haiVELO depositors)
     incentivesApr: number // KITE rewards APR as decimal
@@ -55,7 +67,9 @@ export type LpStakingAprResult = {
  * @param config - Staking configuration for the LP pool
  */
 export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
-    const stakingRewards = getStakingRewards(useAeroRewardsActive())
+    const migrated = useAeroRewardsActive()
+    const stakingRewards = getStakingRewards(migrated)
+    const { address } = useAccount()
     const provider = usePublicProvider()
     const { data: prices, loading: pricesLoading } = useStakePrices()
 
@@ -80,6 +94,7 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
     // Determine pool type
     const isCurveLp = config?.tvl?.source === 'curve'
     const isVelodromeLp = config?.tvl?.source === 'velodrome'
+    const { total, user, weightedStake, boost, kiteUser, kiteTotal } = useLpRewardWeight(address, 'haiBold', isCurveLp)
 
     const { data: weeklyHaiReward } = useWeeklyHaiRewardForHaiVelo(isVelodromeLp)
 
@@ -88,6 +103,7 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
         queryKey: ['curve', 'lpData', config?.tvl?.poolAddress],
         enabled: Boolean(config?.tvl?.poolAddress && isCurveLp),
         staleTime: 60_000,
+        refetchInterval: 60_000,
         queryFn: async () => {
             if (!config?.tvl?.poolAddress) return null
             return fetchCurveLpTvlForOptimismLp(config.tvl.poolAddress)
@@ -99,6 +115,7 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
         queryKey: ['curve', 'apr', config?.tvl?.poolAddress],
         enabled: Boolean(config?.tvl?.poolAddress && isCurveLp && provider),
         staleTime: 60_000,
+        refetchInterval: 60_000,
         queryFn: async () => {
             if (!config?.tvl?.poolAddress || !provider) return null
             return fetchCurvePoolApr(config.tvl.poolAddress, provider, curveData?.lpPriceUsd, curveData?.tvlUsd)
@@ -123,11 +140,12 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
         isVelodromeLp &&
         (velodromePoolsLoading || velodromePricesLoading || haiVeloStats.isLoading || weeklyHaiReward === undefined)
 
-    const loading = pricesLoading || statsLoading || curveLoading || velodromeLoading
+    const loading = pricesLoading || (!isCurveLp && statsLoading) || curveLoading || velodromeLoading
 
     const result = useMemo((): LpStakingAprResult => {
         const defaultResult: LpStakingAprResult = {
             loading,
+            aprUnavailable: true,
             underlyingApr: 0,
             haiRewardsApr: 0,
             incentivesApr: 0,
@@ -162,22 +180,26 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
         // Handle Curve LP pools
         if (isCurveLp) {
             const lpPriceUsd = curveData?.lpPriceUsd ?? 0
-            const totalStakedValueUsd = totalStakedLp * lpPriceUsd
-
             const underlyingApr = curveAprData?.vApy ?? 0
-
-            const incentivesApr = calculateCurveKiteApr({
+            const input: CurveLpInput = {
+                totalStakedLp: Number(formatEther(total ?? BigInt(0))),
+                userStakedLp: Number(formatEther(user ?? BigInt(0))),
+                weightedStake,
+                walletBoost: boost,
+                lpPriceUsd,
+                curveVApy: underlyingApr,
                 dailyKiteReward,
-                kitePrice,
-                totalStakedValueUsd,
-            })
-
-            const netApr = underlyingApr + incentivesApr
+            }
+            const result = calculateCurveLpStakingApr({ ...input, kitePrice })
+            const incentivesApr = result.incentivesApr
+            const netApr = result.baseApr
 
             return {
+                curve: { input, result, kiteUser, kiteTotal },
                 loading: false,
+                aprUnavailable: !(lpPriceUsd > 0 && input.totalStakedLp > 0 && kitePrice > 0),
                 underlyingApr,
-                haiRewardsApr: 0, // Not applicable for Curve pools
+                haiRewardsApr: 0,
                 incentivesApr,
                 netApr,
                 formatted: {
@@ -187,7 +209,13 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
                     net: formatNumberWithStyle(netApr * 100, { minDecimals: 2, maxDecimals: 2 }) + '%',
                 },
                 underlyingLabel: 'Underlying LP APY',
-                debug: { lpPriceUsd, totalStakedLp, totalStakedValueUsd, dailyKiteReward, kitePrice },
+                debug: {
+                    lpPriceUsd,
+                    totalStakedLp: input.totalStakedLp,
+                    totalStakedValueUsd: result.tvl,
+                    dailyKiteReward,
+                    kitePrice,
+                },
             }
         }
 
@@ -223,6 +251,7 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
 
             return {
                 loading: false,
+                aprUnavailable: migrated,
                 underlyingApr: 0,
                 haiRewardsApr,
                 incentivesApr,
@@ -241,12 +270,19 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
         return defaultResult
     }, [
         stakingRewards,
+        migrated,
         loading,
         config,
         stats,
         prices,
         curveData,
         curveAprData,
+        total,
+        user,
+        weightedStake,
+        boost,
+        kiteUser,
+        kiteTotal,
         isCurveLp,
         isVelodromeLp,
         velodromeLpValue,

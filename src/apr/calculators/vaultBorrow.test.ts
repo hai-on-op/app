@@ -49,6 +49,7 @@ describe('haiAERO v2 borrower rewards', () => {
         expect(result.boost?.myBoostedShare).toBe(1)
         expect(result.boost?.myBoost).toBe(2)
         expect(result.baseApr).toBe((365 * 50) / 640)
+        expect(result.poolApr).toBe((365 * 50) / 320)
     })
 
     it('accrues indexed principal for the pool APR and its debt breakdown while the owner snapshot is unavailable', () => {
@@ -71,8 +72,10 @@ describe('haiAERO v2 borrower rewards', () => {
             tvl: 400,
             userPosition: 50,
             baseApr: (365 * 50) / 400,
+            poolApr: (365 * 50) / 400,
             boost: null,
         })
-        expect(calculateVaultBorrowApr({ ...input, accumulatedRate: undefined }).baseApr).toBe(0)
+        expect(calculateVaultBorrowApr({ ...input, accumulatedRate: undefined }).poolApr).toBeUndefined()
+        expect(calculateVaultBorrowApr({ ...input, kitePrice: 0 }).poolApr).toBeUndefined()
     })
 })

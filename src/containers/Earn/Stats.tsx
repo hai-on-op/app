@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useAccount } from 'wagmi'
 
-import { formatNumberWithStyle } from '~/utils'
+import { formatNumberWithStyle, formatRewardBoost } from '~/utils'
 import { useStoreActions } from '~/store'
 import { useEarnContext } from '~/providers/EarnProvider'
 
@@ -37,7 +37,6 @@ export function EarnStats() {
     const { averageAPR, totalBoostablePosition, totalRewardsValue, rewardTokens, loading, netBoostValue } =
         useEarnContext()
     const { popupsModel: popupsActions } = useStoreActions((actions) => actions)
-    const netBoostFormatted = `${formatNumberWithStyle(netBoostValue, { minDecimals: 0, maxDecimals: 2 })}x`
 
     const formattedWeightedAPR = useMemo(() => {
         return formatNumberWithStyle(averageAPR && averageAPR.averageWeightedAPR ? averageAPR.averageWeightedAPR : 0, {
@@ -98,10 +97,11 @@ export function EarnStats() {
                 'USD value of positions included in your personalized rewards APR. Campaigns with only pool-level estimates are excluded.',
         },
         {
-            header: totalBoostablePosition > 0 ? netBoostFormatted : '—',
+            header: netBoostValue === undefined ? '—' : formatRewardBoost(netBoostValue),
             label: 'My Net HAI Boost',
-            badge: totalBoostablePosition > 0 ? 'BOOST' : undefined,
-            tooltip: 'Average of your position boosts, weighted by the USD value included in your rewards APR.',
+            badge: netBoostValue === undefined ? undefined : 'BOOST',
+            tooltip:
+                'Your estimated portfolio APR with boosts divided by the estimated APR for the same positions at 1×.',
         },
         {
             header: totalBoostablePosition > 0 ? formattedAPR : '—',

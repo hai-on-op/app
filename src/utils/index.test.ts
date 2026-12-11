@@ -1,7 +1,7 @@
 import { BigNumber } from 'ethers'
 import { formatUnits, parseUnits } from 'ethers/lib/utils'
 import { ChainId } from './constants'
-import { parseTokenAmount, toFixedString } from './formatting'
+import { formatRewardBoost, parseTokenAmount, toFixedString } from './formatting'
 import { getEtherscanLink } from './helper'
 import { returnTotalValue } from './math'
 import {
@@ -14,6 +14,19 @@ import {
 } from './vaults'
 
 describe('utils', () => {
+    it.each([
+        [1, '1×'],
+        [2, '2×'],
+        [1.516129, '1.52×'],
+        [1.0028756387, '1.0029×'],
+        [1.000002, '>1×'],
+        [1.99999, '<2×'],
+        [1.9991, '1.9991×'],
+        [NaN, '—'],
+    ])('formats reward weight %s as %s', (value, expected) => {
+        expect(formatRewardBoost(value)).toBe(expected)
+    })
+
     describe('#getEtherscanLink', () => {
         it('correct for tx', () => {
             expect(getEtherscanLink(ChainId.MAINNET, 'abc', 'transaction')).toEqual(

@@ -76,7 +76,7 @@ export function StakeStats({ config }: { config?: StakingConfig }) {
     const stats: StatProps[] = useMemo(() => {
         if (loading) {
             // While loading, keep layout stable: 5 slots for KITE, 4 for LP pools
-            const skeletonCount = isKitePool ? 5 : 4
+            const skeletonCount = 3 + Number(isKitePool) + Number(boost.visible)
             return Array(skeletonCount).fill({
                 header: <Loader size={24} />,
                 label: '',
@@ -96,22 +96,12 @@ export function StakeStats({ config }: { config?: StakingConfig }) {
             {
                 header: myStaked.effectiveAmountFormatted,
                 label: `My ${tokenLabel} Staked`,
-                tooltip: (
-                    <span>
-                        The amount of {tokenLabel} tokens you have staked in this pool. Staked {tokenLabel} (
-                        {stTokenLabel}) provides boosted rewards.
-                    </span>
-                ),
+                tooltip: <span>The amount of {tokenLabel} tokens you have actively staked in this pool.</span>,
             },
             {
                 header: myShare.percentage,
                 label: `My ${stTokenLabel} Share`,
-                tooltip: (
-                    <span>
-                        Your percentage share of the total staked {tokenLabel} supply. This determines your proportional
-                        share of staking rewards.
-                    </span>
-                ),
+                tooltip: <span>Your share of the active {tokenLabel} stake.</span>,
             },
         ]
 
@@ -176,7 +166,7 @@ export function StakeStats({ config }: { config?: StakingConfig }) {
             tooltip: boostTooltip,
         }
 
-        if (config?.affectsBoost === false) {
+        if (!boost.visible) {
             // No boost row – just base stats (plus rewards for KITE pool)
             return rewardsRow && isKitePool ? [...base, rewardsRow] : base
         }
@@ -196,7 +186,7 @@ export function StakeStats({ config }: { config?: StakingConfig }) {
         myShare.percentage,
         boost.netBoostValue,
         boost.netBoostFormatted,
-        config?.affectsBoost,
+        boost.visible,
         isKitePool,
         tokenLabel,
         stTokenLabel,
@@ -205,7 +195,7 @@ export function StakeStats({ config }: { config?: StakingConfig }) {
         rewardsDataMap,
     ])
 
-    const columns = isKitePool ? 'repeat(4, 1fr) 1.6fr' : 'repeat(4, 1fr)'
+    const columns = isKitePool ? `repeat(${boost.visible ? 4 : 3}, 1fr) 1.6fr` : `repeat(${boost.visible ? 4 : 3}, 1fr)`
 
     return <Stats stats={stats} columns={columns} fun />
 }

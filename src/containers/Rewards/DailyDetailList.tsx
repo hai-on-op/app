@@ -119,11 +119,12 @@ export function DailyDetailList({ userDailyData, selectedDate, onClearSelectedDa
 
             {/* Cards */}
             <CardList>
-                {paginatedData.map(({ dayReport, userData }) => (
+                {paginatedData.map(({ dayReport, userData, partial }) => (
                     <DailyDetailCard
                         key={dayReport.date}
                         dayReport={dayReport}
                         userData={userData}
+                        partial={partial}
                         expanded={expandedDate === dayReport.date}
                         onToggle={() => handleToggleCard(dayReport.date)}
                     />

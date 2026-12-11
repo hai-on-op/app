@@ -23,6 +23,7 @@ import { VaultActions } from './VaultActions'
 import { MintHaiVeloActions } from './MintHaiVeloActions'
 import { MinterOverview, MintActions, BridgeTab } from './Minter'
 import { AeroV2Panel } from './Minter/AeroV2Panel'
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
 import { ManageDropdown } from './ManageDropdown'
 import { NavContainer } from '~/components/NavContainer'
 import { ActivityTable } from '../VaultById/ActivityTable'
@@ -35,6 +36,7 @@ export function ManageVault({ headerContent }: ManageVaultProps) {
     const { isOpenableCollateral } = useAnalytics()
     const tokensData = useStoreState(({ connectWalletModel }) => connectWalletModel.tokensData)
     const history = useHistory()
+    const aeroRewardsActive = useAeroRewardsActive()
     const location = useLocation()
     const params = new URLSearchParams(location.search)
     const requestedTab = params.get('tab')
@@ -213,7 +215,7 @@ export function ManageVault({ headerContent }: ManageVaultProps) {
                     continueText={isCreateFlow ? 'create a vault' : 'manage your vault'}
                 >
                     <BodyGrid>
-                        <Overview isHAIVELO={isMinterProtocol} />
+                        <Overview isHAIVELO={isHAIVELO} />
                         <VaultActions key={formKey} />
                     </BodyGrid>
                 </ProxyPrompt>
@@ -244,7 +246,7 @@ export function ManageVault({ headerContent }: ManageVaultProps) {
                             </Flex>
                             {!isAeroV2Tab && selectedTab !== 'legacy-bridge' && (
                                 <CenteredFlex $gap={12}>
-                                    {isMinterProtocol ? (
+                                    {isMinterProtocol && !aeroRewardsActive ? (
                                         <RewardsTokenArray tokens={['HAI']} hideLabel={isUpToExtraSmall} />
                                     ) : null}
                                     <ManageDropdown $width={isUpToSmall ? '100%' : undefined} />

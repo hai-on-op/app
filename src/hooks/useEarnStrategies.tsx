@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, useCallback } from 'react'
+import { useMemo, useState, useCallback } from 'react'
 import { formatUnits } from 'ethers/lib/utils'
-import { getBorrowPoolApr, getHaiAeroBorrowApr } from '~/apr/calculators/vaultBorrow'
+import { getBorrowPoolApr, getHaiAeroBorrowApr, getHaiAeroBorrowWeights } from '~/apr/calculators/vaultBorrow'
 import type { SortableHeader, Sorting } from '~/types'
 
 import { arrayToSorted, stringsExistAndAreEqual, tokenAssets } from '~/utils'
@@ -149,9 +149,6 @@ export function useEarnStrategies() {
     )
 
     // === State ===
-    const [specialStrategies, setSpecialStrategies] = useState<BaseStrategy[]>([])
-    const [veloStrategies, setVeloStrategies] = useState<BaseStrategy[]>([])
-
     const [sorting, setSorting] = useState<Sorting>({
         key: 'TVP',
         dir: 'desc',
@@ -241,6 +238,9 @@ export function useEarnStrategies() {
                           myBoost: personal.myBoost,
                       }
                     : undefined
+                strategy.walletBoost =
+                    personal?.myBoost ??
+                    (dailyKite > 0 ? getHaiAeroBorrowWeights(snapshot, address, walletDebt)?.owner?.boost : undefined)
                 strategy.boostEligible = !!personal
                 strategy.poolApr = getBorrowPoolApr(dailyKite, kiteUsd, debt, haiMarketPriceUsd)
                 strategy.aprLabel = 'pool APR on borrowed HAI'
@@ -347,7 +347,11 @@ export function useEarnStrategies() {
         const haiBoldLpApr = strategyData.haiBoldLp?.apr || 0
         const haiBoldLpTvl = strategyData.haiBoldLp?.tvl || 0
         const haiBoldLpUserPosition = strategyData.haiBoldLp?.userPosition || 0
-        const haiBoldLpBoostApr = strategyData.haiBoldLp?.boostApr
+        const boldBoost = strategyData.haiBoldLp?.boostApr
+        const haiBoldLpBoostApr =
+            boldBoost && Number.isFinite(boldBoost.baseAPR) && Number.isFinite(boldBoost.myBoostedAPR)
+                ? boldBoost
+                : undefined
         const haiBoldPoolApr =
             !strategyData.haiBoldLp?.loading &&
             haiBoldLpTvl > 0 &&
@@ -414,13 +418,13 @@ export function useEarnStrategies() {
                     apr: haiBoldLpApr,
                     userPosition: haiBoldLpUserPosition,
                     strategyType: 'stake',
-                    boostAPR: aeroRewardsActive ? undefined : (haiBoldLpBoostApr as BoostAPRData),
-                    boostEligible: !aeroRewardsActive,
+                    boostAPR: haiBoldLpBoostApr,
+                    boostEligible: !!haiBoldLpBoostApr,
                     earnLink: '/stake/hai-bold-curve-lp',
                     rewards: [{ token: 'KITE', emission: stakingRewards['lp-hai-bold-curve'].KITE }],
                 }),
                 poolApr: aeroRewardsActive ? haiBoldPoolApr : undefined,
-                aprUnavailable: aeroRewardsActive && haiBoldPoolApr === undefined,
+                aprUnavailable: aeroRewardsActive && !haiBoldLpBoostApr && haiBoldPoolApr === undefined,
             },
             {
                 ...createSpecialStrategy({
@@ -508,60 +512,38 @@ export function useEarnStrategies() {
         return strategies
     }, [velodromePricesData, velodromeData, tokensData, velodromePositionsData, haiMarketPriceUsd])
 
-    useEffect(() => {
-        // Error boundary: halt execution if critical errors exist
-        if (dataLoadingError && shouldHaltExecution(dataLoadingError)) {
-            console.error('Critical error detected, halting strategy calculation:', dataLoadingError)
-            return
-        }
-
-        // Proceed with calculation if data is loaded or if we can continue with degraded mode
-        // Proceed earlier: require core data (coreDataLoaded) but do not block on user-specific extras
-        const canProceed =
+    const strategies = useMemo(() => {
+        // Derive wallet rows in the same render as their source data. A pending read on
+        // account switch must clear the previous wallet's positions and portfolio APR.
+        const ready =
             (coreDataLoaded && storeDataLoaded && !boostLoading) ||
             (dataLoadingError && canContinueWithDegradedMode(dataLoadingError))
-
-        if (canProceed) {
-            try {
-                const specialStrats = calculateSpecialStrategies()
-                const veloStrats = calculateVeloStrategies()
-                setSpecialStrategies(specialStrats)
-                setVeloStrategies(veloStrats)
-            } catch (calculationError) {
-                console.error('Error calculating strategies:', calculationError)
-                // Reset to empty arrays on calculation failure
-                setSpecialStrategies([])
-                setVeloStrategies([])
-            }
+        if (!ready || (dataLoadingError && shouldHaltExecution(dataLoadingError))) {
+            return [...vaultStrategies, aeroLp]
+        }
+        try {
+            const special = calculateSpecialStrategies().map((row) =>
+                aeroRewardsActive && row.earnLink === '/stake/hai-bold-curve-lp'
+                    ? { ...row, walletBoost: row.boostAPR?.myBoost ?? lpBoosts.haiBold }
+                    : row
+            )
+            return [...vaultStrategies, ...special, ...calculateVeloStrategies(), aeroLp]
+        } catch (error) {
+            console.error('Error calculating strategies:', error)
+            return [...vaultStrategies, aeroLp]
         }
     }, [
         coreDataLoaded,
         storeDataLoaded,
         boostLoading,
         dataLoadingError,
-        userPositionsList,
-        individualVaultBoosts,
+        vaultStrategies,
+        aeroLp,
         calculateSpecialStrategies,
         calculateVeloStrategies,
+        aeroRewardsActive,
+        lpBoosts.haiBold,
     ])
-
-    // === Calculate Strategy Utils ===
-    // Note: calculateVaultBoostAPR and calculateVaultBoostMap functions have been removed
-    // as they are now handled by useBoost hook
-
-    const strategies = useMemo(
-        () => [
-            ...vaultStrategies,
-            ...specialStrategies.map((row) =>
-                aeroRewardsActive && row.earnLink === '/stake/hai-bold-curve-lp'
-                    ? { ...row, walletBoost: lpBoosts.haiBold }
-                    : row
-            ),
-            ...veloStrategies,
-            aeroLp,
-        ],
-        [vaultStrategies, specialStrategies, veloStrategies, aeroLp, aeroRewardsActive, lpBoosts.haiBold]
-    )
 
     const filteredRows = useMemo(
         () =>
@@ -580,7 +562,13 @@ export function useEarnStrategies() {
     )
 
     const participating = strategies.filter(
-        ({ boostEligible, userPosition }) => boostEligible && Number(userPosition) > 0
+        ({ boostEligible, boostAPR, userPosition }) =>
+            boostEligible &&
+            boostAPR &&
+            Number.isFinite(Number(userPosition)) &&
+            Number(userPosition) > 0 &&
+            Number.isFinite(boostAPR.baseAPR) &&
+            Number.isFinite(boostAPR.myBoostedAPR)
     )
     const totalPosition = participating.reduce((total, strategy) => total + Number(strategy.userPosition), 0)
     const weighted = participating.reduce(
@@ -696,7 +684,7 @@ export function useEarnStrategies() {
             averageWeightedBoostedAPR: weighted.boostedAPR,
         },
         averageWeightedBoost: weighted.boost,
-        netBoostValue: weighted.boost,
+        netBoostValue: weighted.baseAPR > 0 ? weighted.boostedAPR / weighted.baseAPR : undefined,
         totalBoostablePosition: totalPosition,
         totalRewardsValue: rewardsSummary.totalRewardsValue,
         rewardTokens: rewardsSummary.rewardTokens,

@@ -41,11 +41,11 @@ export function HaiVeloStats() {
     }, [graphSummary])
 
     const { getStrategy } = useApr()
-    const haiVeloBaseApr = getStrategy('haivelo-deposit')?.boost?.baseApr || 0
-
-    const aprFormatted = useMemo(() => {
-        return formatNumberWithStyle(haiVeloBaseApr * 100, { style: 'percent', suffixed: true, maxDecimals: 2 })
-    }, [haiVeloBaseApr])
+    const deposit = getStrategy('haivelo-deposit')
+    const aprFormatted =
+        !deposit || deposit.aprUnavailable
+            ? '—'
+            : formatNumberWithStyle(deposit.baseApr, { style: 'percent', maxDecimals: 2 })
 
     const myRewardsHeader = useMemo(() => {
         return loading

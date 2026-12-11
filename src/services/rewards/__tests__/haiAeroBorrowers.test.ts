@@ -44,7 +44,12 @@ describe('current haiAERO v2 borrower positions', () => {
         })
     })
     it('sums multiple SAFEs under their final proxy owner and applies the collateral rate once', async () => {
-        expect(await readHaiAeroBorrowers()).toEqual({ blockNumber, totalDebt: 200, walletDebts: { [WALLET]: 200 } })
+        expect(await readHaiAeroBorrowers()).toEqual({
+            blockNumber,
+            totalDebt: 200,
+            walletDebts: { [WALLET]: 200 },
+            vaultOwners: { '878': WALLET, '879': WALLET },
+        })
         expect(mocks.rpc.getBlock.mock.calls).toEqual([[{ blockTag: 'latest' }], [{ blockNumber: latest.number }]])
         expect(mocks.graph.mock.calls[1][0].variables).toEqual({ block: blockNumber, after: '' })
     })
@@ -69,7 +74,12 @@ describe('current haiAERO v2 borrower positions', () => {
             return result
         })
         mocks.graph.mockResolvedValue({ data: { _meta: lagged, safes: [...safes, closed] } })
-        expect(await readHaiAeroBorrowers()).toEqual({ blockNumber, totalDebt: 200, walletDebts: { [WALLET]: 200 } })
+        expect(await readHaiAeroBorrowers()).toEqual({
+            blockNumber,
+            totalDebt: 200,
+            walletDebts: { [WALLET]: 200 },
+            vaultOwners: { '878': WALLET, '879': WALLET },
+        })
         expect(mocks.graph.mock.calls[1][0].variables).toEqual({ block: lagged.block.number, after: '' })
     })
 
@@ -78,7 +88,12 @@ describe('current haiAERO v2 borrower positions', () => {
             .mockResolvedValueOnce({ data: { _meta: { ...meta, block: { number: blockNumber + 1 } } } })
             .mockResolvedValueOnce({ data: { _meta: meta, safes: [safes[0]] } })
             .mockResolvedValueOnce({ data: { _meta: meta, safes: [safes[1]] } })
-        expect(await readHaiAeroBorrowers()).toEqual({ blockNumber, totalDebt: 200, walletDebts: { [WALLET]: 200 } })
+        expect(await readHaiAeroBorrowers()).toEqual({
+            blockNumber,
+            totalDebt: 200,
+            walletDebts: { [WALLET]: 200 },
+            vaultOwners: { '878': WALLET, '879': WALLET },
+        })
         expect(mocks.graph.mock.calls.slice(1).map(([request]) => request.variables)).toEqual([
             { block: blockNumber, after: '' },
             { block: blockNumber, after: safes[0].id },
@@ -98,7 +113,7 @@ describe('current haiAERO v2 borrower positions', () => {
         expect(await readHaiAeroBorrowers()).toEqual({ blockNumber, totalDebt: 200, walletDebts: undefined })
         mocks.rpc.readContract.mockResolvedValueOnce([BigInt(0), BigInt(0), parseUnits('1', 27)])
         mocks.graph.mockClear()
-        expect(await readHaiAeroBorrowers()).toEqual({ blockNumber, totalDebt: 0, walletDebts: {} })
+        expect(await readHaiAeroBorrowers()).toEqual({ blockNumber, totalDebt: 0, walletDebts: {}, vaultOwners: {} })
         expect(mocks.graph).not.toHaveBeenCalled()
     })
 

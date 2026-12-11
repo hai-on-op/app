@@ -1,7 +1,9 @@
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
+import { calculateLPBoost } from '~/services/boostService'
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
 import { useIsMutating, useQuery } from '@tanstack/react-query'
 import { formatUnits } from 'ethers/lib/utils'
-import { formatNumberWithStyle } from '~/utils'
+import { formatNumberWithStyle, formatRewardBoost } from '~/utils'
 import { useStakeStats } from './useStakeStats'
 import { useStakeAccount } from './useStakeAccount'
 import { useStakeApr } from './useStakeApr'
@@ -41,6 +43,7 @@ export type StakingSummaryDataV2 = {
     stakingApr: { value: number; formatted: string }
     // APR breakdown for LP staking pools (Curve, Velodrome)
     aprBreakdown?: {
+        personalized: boolean
         underlyingApr: number
         underlyingAprFormatted: string
         haiRewardsApr: number // HAI rewards for Velodrome pools
@@ -57,6 +60,7 @@ export type StakingSummaryDataV2 = {
         boostedNetAprFormatted: string
     }
     boost: {
+        visible: boolean
         netBoostValue: number
         netBoostFormatted: string
         boostedValue: number
@@ -108,14 +112,39 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
         hvBoost,
         haiMintingBoost,
         haiMintingPositionValue,
-        simulateNetBoost,
-        netBoostValue,
+        simulateNetBoost: simulateLegacyBoost,
+        netBoostValue: legacyNetBoost,
         haiVeloPositionValue,
         loading: boostLoading,
     } = useStakingBoost(config)
 
     const isVelodromeLp = Boolean(config?.tvl && config.tvl.source === 'velodrome')
     const isCurveLp = Boolean(config?.tvl && config.tvl.source === 'curve')
+
+    const migrated = useAeroRewardsActive()
+    const curve = lpApr.curve
+    const netBoostValue = isCurveLp ? curve?.input.walletBoost ?? 1 : legacyNetBoost
+    const visibleBoost =
+        config?.affectsBoost !== false &&
+        !!address &&
+        (isCurveLp
+            ? curve?.input.walletBoost !== undefined
+            : !migrated &&
+              (isVelodromeLp ? Number(userLPPositionValue) > 0 && lpApr.debug.dailyKiteReward > 0 : userTotalValue > 0))
+
+    const simulateNetBoost = useCallback(
+        (userAfter: number, totalAfter: number) => {
+            if (!isCurveLp) return simulateLegacyBoost(userAfter, totalAfter)
+            if (!curve || curve.kiteUser === undefined || curve.kiteTotal === undefined) return netBoostValue
+            return calculateLPBoost({
+                userStakingAmount: Number(curve.kiteUser),
+                totalStakingAmount: Number(curve.kiteTotal),
+                userLPPosition: userAfter,
+                totalPoolLiquidity: totalAfter,
+            }).lpBoost
+        },
+        [isCurveLp, curve, netBoostValue, simulateLegacyBoost]
+    )
 
     // Velodrome pool + prices for LP valuation
     const { data: velodromePools, loading: velodromePoolsLoading } = useVelodrome()
@@ -194,7 +223,7 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
         pricesLoading ||
         effLoading ||
         shareLoading ||
-        boostLoading ||
+        (!isCurveLp && !migrated && boostLoading) ||
         velodromeLoading ||
         curveLoading
 
@@ -209,7 +238,7 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
     // For LP pools (Curve or Velodrome), use boosted net APR; otherwise use standard APR
     // APR value is in basis points for standard APR (100 = 1%) but decimal for LP APR
     // Only apply the LP boost to KITE incentives, not the underlying APY
-    const lpBoost = lpBoostValue ?? 1
+    const lpBoost = isCurveLp ? curve?.result.boost?.myBoost ?? 1 : visibleBoost ? lpBoostValue : 1
     const boostedIncentivesApr = lpApr.incentivesApr * lpBoost
     const boostedNetApr = lpApr.underlyingApr + lpApr.haiRewardsApr + boostedIncentivesApr
     const boostedNetAprFormatted = formatNumberWithStyle(boostedNetApr * 100, { minDecimals: 2, maxDecimals: 2 }) + '%'
@@ -219,10 +248,10 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
             isLpPool
                 ? {
                       value: boostedNetApr * 10000, // Convert decimal to basis points for consistency
-                      formatted: boostedNetAprFormatted,
+                      formatted: lpApr.aprUnavailable ? '—' : boostedNetAprFormatted,
                   }
                 : { value: standardAprValue, formatted: standardAprFormatted },
-        [isLpPool, boostedNetApr, boostedNetAprFormatted, standardAprValue, standardAprFormatted]
+        [isLpPool, lpApr.aprUnavailable, boostedNetApr, boostedNetAprFormatted, standardAprValue, standardAprFormatted]
     )
 
     // APR breakdown for LP pools (used in tooltip)
@@ -230,8 +259,9 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
         formatNumberWithStyle(boostedIncentivesApr * 100, { minDecimals: 2, maxDecimals: 2 }) + '%'
     const aprBreakdown = useMemo(
         () =>
-            isLpPool
+            isLpPool && !lpApr.aprUnavailable
                 ? {
+                      personalized: isCurveLp ? !!curve?.result.boost : visibleBoost,
                       underlyingApr: lpApr.underlyingApr,
                       underlyingAprFormatted: lpApr.formatted.underlying,
                       haiRewardsApr: lpApr.haiRewardsApr,
@@ -243,7 +273,7 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
                       underlyingLabel: lpApr.underlyingLabel,
                       // Boost-related fields
                       boost: lpBoost,
-                      boostFormatted: formatNumberWithStyle(lpBoost, { minDecimals: 2, maxDecimals: 2 }) + 'x',
+                      boostFormatted: formatRewardBoost(lpBoost),
                       boostedIncentivesApr,
                       boostedIncentivesAprFormatted,
                       boostedNetApr,
@@ -252,6 +282,10 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
                 : undefined,
         [
             isLpPool,
+            isCurveLp,
+            curve,
+            visibleBoost,
+            lpApr.aprUnavailable,
             lpApr.underlyingApr,
             lpApr.formatted.underlying,
             lpApr.haiRewardsApr,
@@ -300,8 +334,9 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
             stakingApr,
             aprBreakdown,
             boost: {
+                visible: visibleBoost,
                 netBoostValue,
-                netBoostFormatted: formatNumberWithStyle(netBoostValue, { minDecimals: 0, maxDecimals: 2 }) + 'x',
+                netBoostFormatted: formatRewardBoost(netBoostValue),
                 boostedValue: userTotalValue,
                 boostedValueFormatted: formatNumberWithStyle(userTotalValue, {
                     minDecimals: 0,
@@ -328,7 +363,13 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
                 const totalStakedAfterTx = totalStakedAmount + stakeAmountNum - unstakeAmountNum
                 const myStakedAfterTx = effectiveStaked + stakeAmountNum - unstakeAmountNum
                 const myShareAfterTx = totalStakedAfterTx !== 0 ? (myStakedAfterTx / totalStakedAfterTx) * 100 : 0
-                const netBoostAfterTx = simulateNetBoost(myStakedAfterTx, totalStakedAfterTx)
+                // Initiating a withdrawal leaves the reward principal intact until completion.
+                const netBoostAfterTx = curve
+                    ? simulateNetBoost(
+                          curve.input.userStakedLp + stakeAmountNum,
+                          curve.input.totalStakedLp + stakeAmountNum
+                      )
+                    : simulateNetBoost(myStakedAfterTx, totalStakedAfterTx)
                 return { simulationMode, totalStakedAfterTx, myStakedAfterTx, myShareAfterTx, netBoostAfterTx }
             },
         }
@@ -345,6 +386,8 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
         percentage,
         stakingApr,
         aprBreakdown,
+        curve,
+        visibleBoost,
         netBoostValue,
         userTotalValue,
         hvBoost,

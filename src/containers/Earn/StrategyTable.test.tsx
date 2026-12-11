@@ -80,7 +80,7 @@ describe('Earn campaign table', () => {
                 </ThemeProvider>
             </MemoryRouter>
         )
-        expect(screen.getByText('2x')).toBeTruthy()
+        expect(screen.getByText('2×')).toBeTruthy()
         expect(screen.getByText('1,633.6%')).toBeTruthy()
         expect(screen.getByText('3,267.2%')).toBeTruthy()
         expect(screen.queryByText(/pool APR$/)).toBeNull()

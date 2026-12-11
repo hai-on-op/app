@@ -13,9 +13,11 @@ import { EarningsChart } from './EarningsChart'
 import { StrategyBreakdown } from './StrategyBreakdown'
 import { BoostSection } from './BoostSection'
 import { DailyDetailList } from './DailyDetailList'
+import { averageReportedBoosts, isPartialReportDay } from './utils'
 
 export type UserDailyEntry = {
     dayReport: DailyReport
+    partial: boolean
     userData: DailyUserData
 }
 
@@ -36,9 +38,8 @@ export function RewardsAnalytics() {
                 return res.json()
             })
             .then((data: RewardsReport) => {
-                // Drop the latest day — it's still incomplete / one day ahead
-                if (data.dailyReports && data.dailyReports.length > 1) {
-                    data.dailyReports = data.dailyReports.slice(0, -1)
+                if (!Number.isFinite(Date.parse(data.generatedAt))) {
+                    throw new Error('The rewards report is missing its generation time.')
                 }
                 setReport(data)
                 setLoading(false)
@@ -62,9 +63,15 @@ export function RewardsAnalytics() {
             .filter((day) => day.users[normalizedAddress])
             .map((day) => ({
                 dayReport: day,
+                partial: isPartialReportDay(day, report.generatedAt),
                 userData: day.users[normalizedAddress],
             }))
     }, [report, normalizedAddress])
+
+    const reportedBoosts = useMemo(
+        () => averageReportedBoosts(userDailyData.map(({ userData }) => userData)),
+        [userDailyData]
+    )
 
     const hasMatch = normalizedAddress.length === 42 ? matchedUser !== null : null
 
@@ -103,12 +110,22 @@ export function RewardsAnalytics() {
         )
     }
 
+    const partialDay = report.dailyReports.find((day) => isPartialReportDay(day, report.generatedAt))
+    const generatedUtc = new Date(report.generatedAt).toISOString().slice(0, 19).replace('T', ' ')
+    const includesPartial = userDailyData.some((day) => day.partial)
+
     return (
         <Flex $width="100%" $column $gap={24}>
             {/* Address search — always visible above tabs */}
             <TopContainer>
                 <Section>
                     <BrandedTitle textContent="REWARDS ANALYTICS" $fontSize="3rem" />
+                    <Text $fontSize="0.9rem">
+                        Report generated {generatedUtc} UTC.{' '}
+                        {partialDay
+                            ? `Totals and averages include the partial day ending ${partialDay.date} at 00:00 UTC.`
+                            : 'Reporting days end at 00:00 UTC.'}
+                    </Text>
                     <AddressSearch value={searchAddress} onChange={setSearchAddress} hasMatch={hasMatch} />
                 </Section>
             </TopContainer>
@@ -125,10 +142,19 @@ export function RewardsAnalytics() {
                         <GlobalOverview report={report} />
                         {matchedUser && (
                             <>
-                                <UserHeroStats user={matchedUser} totalDays={report.totalDaysWithData} />
+                                <UserHeroStats
+                                    user={matchedUser}
+                                    reportedBoosts={reportedBoosts}
+                                    includesPartial={includesPartial}
+                                    totalDays={report.totalDaysWithData}
+                                />
                                 <EarningsChart userDailyData={userDailyData} onDayClick={handleDayClick} />
                                 <StrategyBreakdown user={matchedUser} />
-                                <BoostSection user={matchedUser} />
+                                <BoostSection
+                                    user={matchedUser}
+                                    reportedBoosts={reportedBoosts}
+                                    includesPartial={includesPartial}
+                                />
                             </>
                         )}
                     </Flex>

@@ -11,6 +11,7 @@ import styled from 'styled-components'
 import { type DashedContainerProps, DashedContainerStyle, Flex, Grid, Text, CenteredFlex } from '~/styles'
 import { Swirl } from '~/components/Icons/Swirl'
 import { StatusLabel } from '~/components/StatusLabel'
+import { HaiAeroBorrowStats } from '../HaiAeroBorrowStats'
 import { OverviewProgressStat, OverviewStat } from './OverviewStat'
 import { AlertTriangle, ArrowLeft, ArrowRight } from 'react-feather'
 import { useAccount } from 'wagmi'
@@ -24,6 +25,7 @@ import { useStakingUsersByIds } from '~/hooks/staking/useStakingUsersByIds'
 export function Overview({ isHAIVELO }: { isHAIVELO: boolean }) {
     const { t } = useTranslation()
     const { address } = useAccount()
+    const active = useAeroRewardsActive()
 
     const { userCollateralMapping } = useHaiVeloData()
 
@@ -33,13 +35,13 @@ export function Overview({ isHAIVELO }: { isHAIVELO: boolean }) {
     const relevantStakingAddresses = useMemo(() => {
         const ids = new Set<string>()
         if (address) ids.add(address.toLowerCase())
-        Object.keys(userCollateralMapping || {}).forEach((userAddress) => ids.add(userAddress.toLowerCase()))
+        if (isHAIVELO && !active) {
+            Object.keys(userCollateralMapping || {}).forEach((userAddress) => ids.add(userAddress.toLowerCase()))
+        }
         return Array.from(ids)
-    }, [address, userCollateralMapping])
+    }, [isHAIVELO, active, address, userCollateralMapping])
     const { usersStakingData } = useStakingUsersByIds(relevantStakingAddresses)
     const { data: kiteStats } = useStakeStats()
-
-    const HAI_VELO_DAILY_REWARDS = 200
 
     const { action, vault, collateral, riskStatus, safetyRatio, collateralRatio, simulation, summary, formState } =
         useVault()
@@ -50,7 +52,6 @@ export function Overview({ isHAIVELO }: { isHAIVELO: boolean }) {
     // --- Generalized boost logic for all boostable vaults ---
     const { individualVaultBoosts, hvBoost } = useBoost()
     const boostData = individualVaultBoosts[collateral.name]
-    const active = useAeroRewardsActive()
     const rewards = getVaultRewards(collateral.name, active)
     const isBoostable = Object.values(rewards).some((v) => v > 0)
 
@@ -66,11 +67,7 @@ export function Overview({ isHAIVELO }: { isHAIVELO: boolean }) {
             : 0
 
     const userHaiVeloBoostData = useMemo(() => {
-        if (!address)
-            return {
-                mystKiteShare: 0,
-                totalKite: 0,
-            }
+        if (!address || active || !isHAIVELO) return undefined
 
         const totalHaiVeloDeposited = Object.values(userCollateralMapping).reduce((acc, value) => {
             return acc + Number(value)
@@ -95,34 +92,15 @@ export function Overview({ isHAIVELO }: { isHAIVELO: boolean }) {
             {}
         )
 
-        const calculateTotalBoostedValueParticipating = () => {
-            return Object.entries(userCollateralMapping).reduce((acc, [address, value]) => {
-                return acc + Number(value) * userHaiVeloBoostMap[address]
-            }, 0)
-        }
-
         const mystKiteShare = totalKiteStaked
             ? Number(usersStakingData[address.toLowerCase()]?.stakedBalance) / totalKiteStaked
             : 0
 
-        const totalBoostedValueParticipating = calculateTotalBoostedValueParticipating()
-
-        const baseAPR = totalBoostedValueParticipating
-            ? (HAI_VELO_DAILY_REWARDS / totalBoostedValueParticipating) * 365 * 100
-            : 0
-
-        const myBoost = address ? userHaiVeloBoostMap[address.toLowerCase()] : 1
-
-        const myValueParticipating = address ? userCollateralMapping[address.toLowerCase()] : 0
-
-        const myBoostedValueParticipating = Number(myValueParticipating) * myBoost
-
-        const myBoostedShare = totalBoostedValueParticipating
-            ? myBoostedValueParticipating / totalBoostedValueParticipating
-            : 0
+        const myBoost = userHaiVeloBoostMap[address.toLowerCase()] ?? 1
+        const myValueParticipating = Number(userCollateralMapping[address.toLowerCase()] || 0)
 
         const simulateBoostAfterDeposit = (amount: number) => {
-            const currentUserDeposit = userCollateralMapping[address.toLowerCase()]
+            const currentUserDeposit = myValueParticipating
 
             return calculateHaiVeloBoost({
                 userStakingAmount: Number(usersStakingData[address.toLowerCase()]?.stakedBalance),
@@ -140,27 +118,14 @@ export function Overview({ isHAIVELO }: { isHAIVELO: boolean }) {
 
         const simulatedBoostAfterDeposit = simulateBoostAfterDeposit(effectiveDeposit)
 
-        const myHaiVeloShare = Number(myValueParticipating) / Number(totalHaiVeloDeposited)
+        const myHaiVeloShare = totalHaiVeloDeposited > 0 ? myValueParticipating / totalHaiVeloDeposited : 0
 
+        const simulatedTotal = totalHaiVeloDeposited + effectiveDeposit
         const myHaiVeloSimulatedShare =
-            (Number(myValueParticipating) + effectiveDeposit) / (Number(totalHaiVeloDeposited) + effectiveDeposit)
+            simulatedTotal > 0 ? (myValueParticipating + effectiveDeposit) / simulatedTotal : 0
 
-        const myBoostedAPR = myBoost * baseAPR //((myBoostedShare * HAI_VELO_DAILY_REWARDS) / myValueParticipating) * 365 * 100
-
-        return {
-            mystKiteShare,
-            myHaiVeloShare,
-            totalKite: totalKiteStaked,
-            myBoostedShare,
-            baseAPR,
-            myBoost,
-            myValueParticipating,
-            myBoostedValueParticipating,
-            simulatedBoostAfterDeposit,
-            myHaiVeloSimulatedShare,
-            myBoostedAPR,
-        }
-    }, [address, usersStakingData, userCollateralMapping, formState, kiteStats?.totalStaked])
+        return { mystKiteShare, myHaiVeloShare, myBoost, simulatedBoostAfterDeposit, myHaiVeloSimulatedShare }
+    }, [active, isHAIVELO, address, usersStakingData, userCollateralMapping, formState, kiteStats?.totalStaked])
 
     const progressProps = useMemo(() => {
         if (!collateralRatio || !safetyRatio || !collateral.liquidationData?.liquidationCRatio)
@@ -274,35 +239,6 @@ export function Overview({ isHAIVELO }: { isHAIVELO: boolean }) {
                         </StatusLabel>
                     )}
                 </Flex>
-                {/*<StatusLabel
-                    status={
-                        userHaiVeloBoostData.myBoostedAPR === userHaiVeloBoostData.baseAPR
-                            ? Status.NO_DEBT
-                            : Status.POSITIVE
-                    }
-                >
-                    <span style={{ color: 'black' }}>
-                        {userHaiVeloBoostData.baseAPR
-                            ? formatNumberWithStyle(userHaiVeloBoostData.baseAPR, {
-                                  minDecimals: 1,
-                                  maxDecimals: 1,
-                                  style: 'percent',
-                                  suffixed: true,
-                              })
-                            : '--%'}
-                    </span>{' '}
-                    {userHaiVeloBoostData.myBoostedAPR !== userHaiVeloBoostData.baseAPR
-                        ? userHaiVeloBoostData.myBoostedAPR
-                            ? formatNumberWithStyle(userHaiVeloBoostData.myBoostedAPR, {
-                                  minDecimals: 1,
-                                  maxDecimals: 1,
-                                  style: 'percent',
-                                  suffixed: true,
-                              })
-                            : '--%'
-                        : ''}{' '}
-                    APR
-                </StatusLabel>*/}
                 <Flex $justify="flex-end" $align="center" $gap={12} $fontSize="0.8em">
                     <Text>
                         {formatCollateralLabel(collateral.name)}:&nbsp;
@@ -631,7 +567,9 @@ export function Overview({ isHAIVELO }: { isHAIVELO: boolean }) {
                     fullWidth
                 />
                 {/* Show boost stats: for haiVELO use the original block, for other boostable vaults use the generalized block */}
-                {isHAIVELO ? (
+                {collateral.name === 'HAIAEROV2' ? (
+                    <HaiAeroBorrowStats vaultId={vault?.id} wallet={address} />
+                ) : userHaiVeloBoostData ? (
                     <>
                         <OverviewStat
                             value={formatNumberWithStyle(userHaiVeloBoostData.mystKiteShare, {

@@ -77,9 +77,9 @@ export function Overview({ simulation, config }: OverviewProps) {
             : 'kite-staking'
     const aprStrategy = getStrategy(aprStrategyId)
 
-    // Override stakingApr AND aprBreakdown with AprProvider values for consistency
     const effectiveStakingApr = useMemo(() => {
-        if (!aprStrategy) return stakingApr
+        if (aprStrategy?.aprUnavailable) return { ...stakingApr, formatted: '—' }
+        if (!aprStrategy || aprBreakdown) return stakingApr
         const effectiveApr = aprStrategy.boost?.boostedApr ?? aprStrategy.baseApr
         return {
             ...stakingApr,
@@ -90,37 +90,7 @@ export function Overview({ simulation, config }: OverviewProps) {
                 suffixed: true,
             }),
         }
-    }, [aprStrategy, stakingApr])
-
-    const effectiveAprBreakdown = useMemo(() => {
-        if (!aprStrategy || !aprBreakdown) return aprBreakdown
-        const comps = aprStrategy.components
-        const underlying = comps.find((c) => c.source === 'underlying-yield' || c.source === 'trading-fees')
-        const haiRewards = comps.find((c) => c.source === 'hai-rewards')
-        const incentives = comps.find((c) => c.source === 'kite-incentives')
-        const boost = aprStrategy.boost
-        const myBoost = boost?.myBoost ?? 1
-        const incentivesApr = incentives?.apr ?? 0
-        const boostedIncentivesApr = incentivesApr * myBoost
-        const netApr = (underlying?.apr ?? 0) + (haiRewards?.apr ?? 0) + incentivesApr
-        const boostedNetApr = (underlying?.apr ?? 0) + (haiRewards?.apr ?? 0) + boostedIncentivesApr
-        const fmt = (v: number) => formatNumberWithStyle(v * 100, { style: 'percent', maxDecimals: 2, suffixed: true })
-        return {
-            ...aprBreakdown,
-            underlyingApr: underlying?.apr ?? 0,
-            underlyingAprFormatted: fmt(underlying?.apr ?? 0),
-            haiRewardsApr: haiRewards?.apr ?? 0,
-            haiRewardsAprFormatted: fmt(haiRewards?.apr ?? 0),
-            incentivesApr: incentivesApr,
-            incentivesAprFormatted: fmt(incentivesApr),
-            netApr,
-            netAprFormatted: fmt(netApr),
-            boost: myBoost,
-            boostFormatted: `${myBoost.toFixed(2)}x`,
-            boostedNetApr,
-            boostedNetAprFormatted: fmt(boostedNetApr),
-        }
-    }, [aprStrategy, aprBreakdown])
+    }, [aprStrategy, stakingApr, aprBreakdown])
 
     // Calculate simulated values if simulation values are provided
     const simValues = useMemo(
@@ -137,10 +107,11 @@ export function Overview({ simulation, config }: OverviewProps) {
     const lpTvlLabel = config?.tvl?.label || (config?.tvl?.source === 'curve' ? 'Curve LP TVL' : 'haiVELO/VELO LP TVL')
 
     // Dynamic descriptions based on pool type
-    const bd = effectiveAprBreakdown
+    const bd = aprStrategy?.aprUnavailable ? undefined : aprBreakdown
 
     // Tooltip content for LP staking APR breakdown
-    const hasBoost = bd && bd.boost > 1
+    const walletApr = !!bd?.personalized
+    const hasBoost = walletApr && bd && bd.boost > 1
     const boostedIncentivesFormatted = bd
         ? formatNumberWithStyle(bd.incentivesApr * bd.boost * 100, { style: 'percent', maxDecimals: 2, suffixed: true })
         : ''
@@ -180,20 +151,21 @@ export function Overview({ simulation, config }: OverviewProps) {
             </div>
             <div style={{ borderTop: '1px solid rgba(255,255,255,0.2)', paddingTop: '8px', marginTop: '8px' }}>
                 <Text $fontSize=".9rem" $fontWeight={700}>
-                    Base Net APR
+                    {walletApr ? '1× Net APR' : 'Pool Net APR'}
                 </Text>
                 <Text $fontSize=".9rem">{bd.netAprFormatted}</Text>
             </div>
-            {/* Boost breakdown - show boost multiplier and boosted APR */}
-            <div style={{ marginTop: '8px' }}>
-                <Text $fontSize=".9rem" $fontWeight={700}>
-                    My Boost
-                </Text>
-                <Text $fontSize=".9rem">{bd.boostFormatted}</Text>
-                <Text $fontSize=".75rem" style={{ opacity: 0.7 }}>
-                    Based on your stKITE share / staked LP share ratio
-                </Text>
-            </div>
+            {walletApr && (
+                <div style={{ marginTop: '8px' }}>
+                    <Text $fontSize=".9rem" $fontWeight={700}>
+                        My Boost
+                    </Text>
+                    <Text $fontSize=".9rem">{bd.boostFormatted}</Text>
+                    <Text $fontSize=".75rem" style={{ opacity: 0.7 }}>
+                        Based on your stKITE share / staked LP share ratio
+                    </Text>
+                </div>
+            )}
             {hasBoost && (
                 <div style={{ marginTop: '8px' }}>
                     <Text $fontSize=".9rem" $fontWeight={700}>
@@ -205,20 +177,22 @@ export function Overview({ simulation, config }: OverviewProps) {
                     </Text>
                 </div>
             )}
-            <div style={{ borderTop: '1px solid rgba(255,255,255,0.2)', paddingTop: '8px', marginTop: '8px' }}>
-                <Text $fontSize=".9rem" $fontWeight={700}>
-                    Boosted Net APR
-                </Text>
-                <Text $fontSize="1rem" $fontWeight={700} style={{ color: hasBoost ? '#00AC11' : undefined }}>
-                    {bd.boostedNetAprFormatted}
-                </Text>
-                {hasBoost && (
-                    <Text $fontSize=".75rem" style={{ opacity: 0.7 }}>
-                        {bd.underlyingLabel ? bd.underlyingAprFormatted : bd.haiRewardsAprFormatted} +{' '}
-                        {boostedIncentivesFormatted}
+            {walletApr && (
+                <div style={{ borderTop: '1px solid rgba(255,255,255,0.2)', paddingTop: '8px', marginTop: '8px' }}>
+                    <Text $fontSize=".9rem" $fontWeight={700}>
+                        Boosted Net APR
                     </Text>
-                )}
-            </div>
+                    <Text $fontSize="1rem" $fontWeight={700} style={{ color: hasBoost ? '#00AC11' : undefined }}>
+                        {bd.boostedNetAprFormatted}
+                    </Text>
+                    {hasBoost && (
+                        <Text $fontSize=".75rem" style={{ opacity: 0.7 }}>
+                            {bd.underlyingLabel ? bd.underlyingAprFormatted : bd.haiRewardsAprFormatted} +{' '}
+                            {boostedIncentivesFormatted}
+                        </Text>
+                    )}
+                </div>
+            )}
         </div>
     ) : null
 
@@ -387,10 +361,10 @@ export function Overview({ simulation, config }: OverviewProps) {
                     isComingSoon={false}
                     loading={loading}
                     value={
-                        aprStrategy?.boost && aprStrategy.boost.myBoost > 1 && isLpPool ? (
+                        bd && hasBoost && isLpPool ? (
                             <Flex $gap={8} $align="center">
                                 <Text $fontWeight={700} style={{ textDecoration: 'line-through', opacity: 0.5 }}>
-                                    {formatNumberWithStyle(aprStrategy.baseApr * 100, {
+                                    {formatNumberWithStyle(bd.netApr * 100, {
                                         style: 'percent',
                                         maxDecimals: 1,
                                         suffixed: true,
@@ -404,14 +378,17 @@ export function Overview({ simulation, config }: OverviewProps) {
                             effectiveStakingApr.formatted
                         )
                     }
-                    label={isLpPool ? 'Net APR' : 'Staking APR'}
+                    label={isLpPool ? (walletApr ? 'My Net APR' : 'Pool Net APR') : 'Staking APR'}
                     tooltip={
-                        isLpPool && lpAprBreakdownTooltip
-                            ? lpAprBreakdownTooltip
+                        isLpPool
+                            ? lpAprBreakdownTooltip ??
+                              (isVelodromeLp
+                                  ? 'Each HAI grant uses positions at its funding block.'
+                                  : 'Pool APR will appear when reward and price data are available.')
                             : `The base staking APR is determined by protocol fees accrued in system surplus and the stream rate set by the DAO.`
                     }
                 />
-                {config?.affectsBoost !== false && (
+                {boost.visible && (
                     <>
                         {isKitePool && (
                             <OverviewStat
@@ -428,33 +405,12 @@ export function Overview({ simulation, config }: OverviewProps) {
                             value={boost.netBoostValue}
                             label="My Boost:"
                             simulatedValue={
-                                boost.netBoostValue !== simValues.netBoostAfterTx
-                                    ? `${formatNumberWithStyle(simValues.netBoostAfterTx, {
-                                          minDecimals: 2,
-                                          maxDecimals: 2,
-                                      })}x`
+                                simValues.simulationMode && boost.netBoostValue !== simValues.netBoostAfterTx
+                                    ? simValues.netBoostAfterTx
                                     : undefined
                             }
                             alert={{ value: 'BOOST', status: Status.POSITIVE }}
                             fullWidth
-                            progress={{
-                                progress: boost.netBoostValue - 1,
-                                label: `${formatNumberWithStyle(boost.netBoostValue, {
-                                    minDecimals: 2,
-                                    maxDecimals: 2,
-                                })}x`,
-                            }}
-                            simulatedProgress={
-                                boost.netBoostValue !== simValues.netBoostAfterTx
-                                    ? {
-                                          progress: simValues.netBoostAfterTx - 1,
-                                          label: `${formatNumberWithStyle(simValues.netBoostAfterTx, {
-                                              minDecimals: 2,
-                                              maxDecimals: 2,
-                                          })}x`,
-                                      }
-                                    : undefined
-                            }
                             colorLimits={[0.25, 0.5, 0.75]}
                             labels={[
                                 { progress: 0, label: '1x' },

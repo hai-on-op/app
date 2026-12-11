@@ -9,6 +9,7 @@ import { useUnderlyingAPR } from '~/hooks/useUnderlyingAPR'
 
 import styled from 'styled-components'
 import { type DashedContainerProps, DashedContainerStyle, Flex, Grid, Text, CenteredFlex } from '~/styles'
+import { HaiAeroBorrowStats } from '../HaiAeroBorrowStats'
 import { OverviewProgressStat, OverviewStat } from '../Manage/OverviewStat'
 import { AlertTriangle, ArrowLeft, ArrowRight } from 'react-feather'
 
@@ -287,6 +288,7 @@ export function Overview({ vault }: OverviewProps) {
                         />
                     )
                 })()}
+                {vault?.collateralToken === 'HAIAEROV2' && <HaiAeroBorrowStats vaultId={vault.safeId} />}
             </Inner>
         </Container>
     )

@@ -1,8 +1,14 @@
 import { useState, useEffect, useMemo } from 'react'
-import { underlyingAPRService, type UnderlyingAPRResult, type UnderlyingAPRData } from '~/services/underlyingAPRService'
+import {
+    hasHistoricalDepositGrant,
+    underlyingAPRService,
+    type UnderlyingAPRResult,
+    type UnderlyingAPRData,
+} from '~/services/underlyingAPRService'
 import { useStoreState } from '~/store'
 import { getLastEpochTotals, getProtocolConfig } from '~/services/minterProtocol'
 import { useEarnData } from '~/hooks/useEarnData'
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
 import { useHaiMarketPrice } from '~/hooks/useHaiMarketPrice'
 
 interface UseUnderlyingAPRProps {
@@ -41,7 +47,9 @@ function useUnderlyingAPRBase({
     } = useStoreState((state) => state)
 
     const { priceUsd: haiMarketPriceUsd } = useHaiMarketPrice()
+    const aeroRewardsActive = useAeroRewardsActive()
 
+    const historicalGrant = hasHistoricalDepositGrant(collateralType, aeroRewardsActive)
     const isHaiVelo = collateralType === 'HAIVELO' || collateralType === 'HAIVELOV2' || collateralType === 'HAIVELO_V2'
     const isHaiAero = collateralType === 'HAIAERO'
 
@@ -91,7 +99,7 @@ function useUnderlyingAPRBase({
 
     // Fetch underlying APR
     useEffect(() => {
-        if (!enabled || !collateralType) return
+        if (!enabled || !collateralType || historicalGrant) return
 
         let isCancelled = false
         setIsLoading(true)
@@ -148,7 +156,7 @@ function useUnderlyingAPRBase({
         return () => {
             isCancelled = true
         }
-    }, [collateralType, enabled, refreshTrigger, aprData])
+    }, [collateralType, enabled, historicalGrant, refreshTrigger, aprData])
 
     const refresh = () => {
         underlyingAPRService.clearCache(collateralType)
@@ -156,10 +164,10 @@ function useUnderlyingAPRBase({
     }
 
     return {
-        underlyingAPR: result?.underlyingAPR ?? 0,
-        isLoading,
-        error: result?.error,
-        breakdown: result?.breakdown,
+        underlyingAPR: historicalGrant ? 0 : result?.underlyingAPR ?? 0,
+        isLoading: !historicalGrant && isLoading,
+        error: historicalGrant ? undefined : result?.error,
+        breakdown: historicalGrant ? undefined : result?.breakdown,
         lastUpdated: result?.lastUpdated,
         refresh,
     }
@@ -214,6 +222,7 @@ export function useMultipleUnderlyingAPR({
     } = useStoreState((state) => state)
 
     const { priceUsd: haiMarketPriceUsd } = useHaiMarketPrice()
+    const aeroRewardsActive = useAeroRewardsActive()
     const { strategyData } = useEarnData()
 
     useEffect(() => {
@@ -309,7 +318,7 @@ export function useMultipleUnderlyingAPR({
     return {
         aprs: Object.entries(results).reduce(
             (acc, [type, result]) => {
-                acc[type] = result.underlyingAPR
+                acc[type] = hasHistoricalDepositGrant(type, aeroRewardsActive) ? 0 : result.underlyingAPR
                 return acc
             },
             {} as Record<string, number>
