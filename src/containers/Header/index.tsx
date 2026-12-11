@@ -23,6 +23,7 @@ import { Send, Lock } from 'react-feather'
 import { Marquee, MarqueeChunk } from '~/components/Marquee'
 import { Link } from '~/components/Link'
 import { LazyConnectButton } from '~/components/LazyConnectButton'
+import { HAI_AERO_LP_STAKE_PATH } from '~/staking/configs/haiAeroAeroLp'
 import { BrandedDropdown } from '~/components/BrandedDropdown'
 // import { Notifications } from './Notifications'
 import { HaiFace } from '~/components/Icons/HaiFace'
@@ -243,6 +244,13 @@ export function Header({ tickerActive = false }: HeaderProps) {
                                                     active={location.pathname === '/stake/hai-velo-velo-lp'}
                                                 >
                                                     haiVELO/VELO
+                                                </BrandedDropdown.Item>
+                                                <BrandedDropdown.Item
+                                                    href={HAI_AERO_LP_STAKE_PATH}
+                                                    icon={<Lock size={18} />}
+                                                    active={location.pathname === HAI_AERO_LP_STAKE_PATH}
+                                                >
+                                                    haiAERO/AERO LP
                                                 </BrandedDropdown.Item>
                                                 <BrandedDropdown.Item
                                                     href="/stake/hai-bold-curve-lp"

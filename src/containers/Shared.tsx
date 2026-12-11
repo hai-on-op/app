@@ -29,6 +29,7 @@ import { BlockedAddress } from '~/components/BlockedAddress'
 import { ParallaxBackground } from '~/components/ParallaxBackground'
 import { Header } from './Header'
 import { WaitingModal } from '~/components/Modal/WaitingModal'
+import { HAI_AERO_LP_STAKE_PATH } from '~/staking/configs/haiAeroAeroLp'
 import { IntentionHeader } from '~/components/IntentionHeader'
 import { HaiAlert } from '~/components/HaiAlert'
 import { StartAuction } from './Auctions/StartAuction'
@@ -62,7 +63,7 @@ export function Shared({ children }: Props) {
     const isAuctionRoute = location.pathname.startsWith('/auctions')
     const isEarnRoute = location.pathname.startsWith('/earn')
     const preloadOwnerVaults = isEarnRoute || location.pathname === '/haiVELO' || location.pathname === '/haiAERO'
-    const isStakeRoute = location.pathname.startsWith('/stake')
+    const isStakeRoute = location.pathname.startsWith('/stake') && location.pathname !== HAI_AERO_LP_STAKE_PATH
     const isVaultRoute = location.pathname.startsWith('/vaults')
     const isHaiVeloRoute =
         location.pathname === '/haiVELO' ||

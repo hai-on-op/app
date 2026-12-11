@@ -9,6 +9,7 @@ import { ChainId, NETWORK_ID, client, VITE_FLAGSMITH_API_KEY } from '~/utils'
 import { AnalyticsDetailsProvider, AnalyticsProvider } from '~/providers/AnalyticsProvider'
 import { EffectsProvider } from './providers/EffectsProvider'
 import { ClaimsProvider } from './providers/ClaimsProvider'
+import { HAI_AERO_LP_STAKE_PATH } from '~/staking/configs/haiAeroAeroLp'
 import { StakingProvider } from './providers/StakingProvider'
 import { AprProvider } from './apr/AprProvider'
 
@@ -33,6 +34,7 @@ const HaiAeroPage = lazy(() => import('./containers/MinterPage').then((module) =
 const TestClaim = lazy(() => import('./containers/TestClaim').then((module) => ({ default: module.TestClaim })))
 const KiteStakePage = lazy(() => import('./containers/Stake/KiteStakePage'))
 const HaiVeloVeloLpStakePage = lazy(() => import('./containers/Stake/HaiVeloVeloLpStakePage'))
+const HaiAeroAeroLpStakePage = lazy(() => import('./containers/Stake/HaiAeroAeroLpStakePage'))
 const HaiBoldCurveLpStakePage = lazy(() => import('./containers/Stake/HaiBoldCurveLpStakePage'))
 const TestClaimVelo = lazy(() =>
     import('./containers/TestClaimVelo').then((module) => ({ default: module.TestClaimVelo }))
@@ -185,6 +187,12 @@ const App = () => {
                                                     strict
                                                     component={HaiBoldCurveLpStakeRoute}
                                                     path={'/stake/hai-bold-curve-lp'}
+                                                />
+                                                <Route
+                                                    exact
+                                                    strict
+                                                    component={HaiAeroAeroLpStakePage}
+                                                    path={HAI_AERO_LP_STAKE_PATH}
                                                 />
                                                 <Route exact strict component={EarnRoute} path={'/earn'} />
                                                 <Route
