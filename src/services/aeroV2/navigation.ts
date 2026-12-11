@@ -1,3 +1,5 @@
+import { HAI_AERO_LP_STAKE_PATH } from '~/staking/configs/haiAeroAeroLp'
+
 export function isAeroV2Route(pathname: string, search: string): boolean {
     if (pathname === '/haiAERO') return true
 
@@ -13,6 +15,7 @@ export function isAeroV2Route(pathname: string, search: string): boolean {
 }
 
 export function supportsBaseWallet(pathname: string, search: string, managedCollateral?: string): boolean {
+    if (pathname === HAI_AERO_LP_STAKE_PATH) return true
     if (pathname === '/haiAERO' || pathname === '/haiVELO') return isAeroV2Route(pathname, search)
     if (pathname !== '/vaults/open' && pathname !== '/vaults/manage') return false
 
