@@ -15,7 +15,12 @@ export function verifyReceipt(receipt: ethers.providers.TransactionReceipt, acco
     }
 }
 
-export function readBridgeMessageId(receipt: ethers.providers.TransactionReceipt, quote: AeroV2Quote): string {
+type BridgeReceiptContext = Pick<
+    AeroV2Quote,
+    'account' | 'wrapperAddress' | 'inputWei' | 'sourceMailbox' | 'destinationWrapperAddress' | 'destinationChainId'
+> & { action: Pick<AeroV2Quote['action'], 'chainId'> }
+
+export function readBridgeMessageId(receipt: ethers.providers.TransactionReceipt, quote: BridgeReceiptContext): string {
     verifyReceipt(receipt, quote.account, quote.wrapperAddress)
     if (!quote.sourceMailbox || !quote.destinationWrapperAddress || !quote.destinationChainId) {
         throw new Error('Missing bridge route information.')

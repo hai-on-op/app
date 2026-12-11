@@ -11,6 +11,7 @@ import {
     getAeroV2Config,
     getAeroV2Nfts,
     quoteAeroV2,
+    recoverAeroV2MessageId,
     waitForAeroV2Approval,
     type AeroV2ApprovalResult,
     type AeroV2ChainId,
@@ -98,12 +99,35 @@ function readTransactions(account: string): AeroV2Transaction[] {
     }
 }
 
+function transactionKey(tx: AeroV2Transaction) {
+    return `${tx.chainId}:${tx.hash.toLowerCase()}`
+}
+
 function writeTransactions(account: string, transactions: AeroV2Transaction[]) {
+    // Another tab may have saved a new transaction or verified delivery during the RPC read.
+    const merged = new Map(readTransactions(account).map((tx) => [transactionKey(tx), tx]))
+    for (const tx of transactions) {
+        const key = transactionKey(tx)
+        const saved = merged.get(key)
+        if (saved?.delivered || (saved?.messageId && !tx.messageId)) continue
+        merged.set(key, tx)
+    }
+    const items = Array.from(merged.values()).sort((a, b) => b.createdAt - a.createdAt)
     try {
-        localStorage.setItem(STORAGE_PREFIX + account.toLowerCase(), JSON.stringify(transactions))
+        localStorage.setItem(STORAGE_PREFIX + account.toLowerCase(), JSON.stringify(items))
     } catch {
         // The current session still tracks delivery if browser storage is unavailable.
     }
+    return items
+}
+
+async function updateBridgeTracking(tx: AeroV2Transaction): Promise<AeroV2Transaction | undefined> {
+    if (!tx.messageId) {
+        const messageId = await recoverAeroV2MessageId(tx)
+        // Save the source proof even if the destination RPC is unavailable on the next check.
+        return { ...tx, sourceWrapperAddress: tx.wrapperAddress, messageId, trackingError: undefined }
+    }
+    if (await checkAeroV2Delivery(tx)) return { ...tx, delivered: true, trackingError: undefined }
 }
 
 function hasInput(action: AeroV2Action): boolean {
@@ -271,39 +295,41 @@ export function useAeroV2(action: AeroV2Action) {
     useEffect(() => {
         if (!account || transactionState.account !== account) return
         const pending = transactionState.items.filter((tx) => {
-            if (tx.kind !== 'bridge' || !tx.messageId || tx.delivered || !tx.destinationChainId) return false
+            if (tx.kind !== 'bridge' || tx.delivered || !tx.destinationChainId) return false
             const source = readConfig(tx.chainId).config.wrapperAddress
             const destination = readConfig(tx.destinationChainId).config.wrapperAddress
             return (
-                source?.toLowerCase() === tx.wrapperAddress?.toLowerCase() &&
-                destination?.toLowerCase() === tx.destinationWrapperAddress?.toLowerCase()
+                !!source &&
+                source.toLowerCase() === tx.wrapperAddress.toLowerCase() &&
+                !!destination &&
+                destination.toLowerCase() === tx.destinationWrapperAddress?.toLowerCase()
             )
         })
         if (!pending.length) return
         let cancelled = false
         let timer: ReturnType<typeof setTimeout> | undefined
         const poll = async () => {
-            try {
-                const delivered = await Promise.all(
-                    pending.map(async (tx) => ({ tx, delivered: await checkAeroV2Delivery(tx) }))
-                )
-                if (cancelled || latestAccount.current !== account) return
-                const hashes = new Set(delivered.filter((result) => result.delivered).map((result) => result.tx.hash))
-                setDeliveryError(undefined)
-                if (hashes.size) {
-                    setTransactionState((previous) => {
-                        if (previous.account !== account) return previous
-                        const items = previous.items.map((tx) =>
-                            hashes.has(tx.hash) ? { ...tx, delivered: true } : tx
-                        )
-                        writeTransactions(account, items)
-                        return { account, items }
-                    })
-                    refresh()
+            const results = await Promise.allSettled(pending.map(updateBridgeTracking))
+            if (cancelled || latestAccount.current !== account) return
+            const updates = new Map<string, AeroV2Transaction>()
+            for (const result of results) {
+                if (result.status === 'fulfilled' && result.value) {
+                    const tx = result.value
+                    updates.set(transactionKey(tx), tx)
                 }
-            } catch {
-                if (!cancelled)
-                    setDeliveryError('Unable to check bridge delivery right now. Your transfer is still being tracked.')
+            }
+            setDeliveryError(
+                results.some((result) => result.status === 'rejected')
+                    ? 'Unable to verify all bridge transfers right now. We’ll check again automatically.'
+                    : undefined
+            )
+            if (updates.size) {
+                setTransactionState((previous) => {
+                    if (previous.account !== account) return previous
+                    const items = previous.items.map((tx) => updates.get(transactionKey(tx)) ?? tx)
+                    return { account, items: writeTransactions(account, items) }
+                })
+                if (Array.from(updates.values()).some((tx) => tx.delivered)) refresh()
             }
             if (!cancelled) timer = setTimeout(poll, 10000)
         }
@@ -355,16 +381,9 @@ export function useAeroV2(action: AeroV2Action) {
                         wrapperAddress: quote.wrapperAddress,
                         destinationWrapperAddress: quote.destinationWrapperAddress,
                     }
-                    const existing = [
-                        ...(latestTransactions.current.account === account ? latestTransactions.current.items : []),
-                        ...readTransactions(account),
-                    ]
-                    const unique = Array.from(new Map(existing.map((tx) => [`${tx.chainId}:${tx.hash}`, tx])).values())
-                    const next = [
-                        transaction,
-                        ...unique.filter((tx) => tx.hash !== result.hash || tx.chainId !== result.chainId),
-                    ]
-                    writeTransactions(account, next)
+                    const existing =
+                        latestTransactions.current.account === account ? latestTransactions.current.items : []
+                    const next = writeTransactions(account, [...existing, transaction])
                     if (mounted.current && latestAccount.current === account) {
                         setTransactionState({ account, items: next })
                     }

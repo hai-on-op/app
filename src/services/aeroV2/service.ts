@@ -498,12 +498,51 @@ export async function executeAeroV2(quote: AeroV2Quote, signer: Signer): Promise
             result.messageId = readBridgeMessageId(receipt, fresh)
         } catch {
             result.trackingError =
-                'The bridge transaction confirmed, but its delivery message could not be identified. Check the transaction on the explorer; do not send it again.'
+                'Your bridge transaction is confirmed. We’ll check its receipt again automatically. Please do not send it again.'
         }
         result.destinationChainId = fresh.destinationChainId
         result.destinationMailbox = fresh.destinationMailbox
     }
     return result
+}
+
+export async function recoverAeroV2MessageId(
+    tx: AeroV2TransactionResult & { account: string; outputWei: string; wrapperAddress: string }
+): Promise<string> {
+    if (
+        tx.kind !== 'bridge' ||
+        !ethers.utils.isHexString(tx.hash, 32) ||
+        tx.destinationChainId !== (tx.chainId === 10 ? 8453 : 10)
+    ) {
+        throw new Error('Invalid bridge transaction.')
+    }
+    const source = getAeroV2Config(tx.chainId)
+    const destination = getAeroV2Config(tx.destinationChainId)
+    if (
+        !source.wrapperAddress ||
+        !sameAddress(source.wrapperAddress, tx.wrapperAddress) ||
+        (tx.sourceWrapperAddress && !sameAddress(source.wrapperAddress, tx.sourceWrapperAddress)) ||
+        !destination.wrapperAddress ||
+        !tx.destinationWrapperAddress ||
+        !sameAddress(destination.wrapperAddress, tx.destinationWrapperAddress)
+    ) {
+        throw new Error('The bridge route configuration changed.')
+    }
+    const provider = await checkedProvider(tx.chainId)
+    const receipt = await provider.getTransactionReceipt(tx.hash)
+    if (!receipt || receipt.transactionHash.toLowerCase() !== tx.hash.toLowerCase()) {
+        throw new Error('The confirmed bridge receipt is unavailable.')
+    }
+    const sourceWrapper = new ethers.Contract(source.wrapperAddress, WRAPPED_TOKEN_V3_ABI, provider)
+    return readBridgeMessageId(receipt, {
+        action: { chainId: tx.chainId },
+        account: tx.account,
+        wrapperAddress: source.wrapperAddress,
+        sourceMailbox: await sourceWrapper.mailbox(),
+        destinationChainId: tx.destinationChainId,
+        destinationWrapperAddress: destination.wrapperAddress,
+        inputWei: tx.outputWei,
+    })
 }
 
 export async function checkAeroV2Delivery(result: AeroV2TransactionResult): Promise<boolean> {
