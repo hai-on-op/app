@@ -103,21 +103,18 @@ export function useMinterVaults(address?: string): MinterVaultsData {
     })
 
     const borrowers = useRpcQuery({
-        queryKey: ['earn', 'HAIAEROV2', 'finalized-borrowers', NETWORK_ID],
+        queryKey: ['earn', 'HAIAEROV2', 'current-borrowers', NETWORK_ID],
         queryFn: readHaiAeroBorrowers,
-        enabled: !!address && NETWORK_ID === 10 && !!vaultsData?.collateralTypes.some(({ id }) => id === 'HAIAEROV2'),
-        staleTime: 60_000,
-        refetchInterval: 60_000,
+        enabled: !!address && NETWORK_ID === 10,
+        staleTime: 15_000,
+        refetchInterval: 15_000,
     })
     const borrowerSnapshot = address && borrowers.isSuccess ? borrowers.data : undefined
     const formattedData = useMemo(() => {
-        if (!vaultsData || !allSafesData) {
-            return {}
-        }
-
         const dataByCType: Record<string, VaultData> = {}
 
-        for (const cTypeData of vaultsData.collateralTypes) {
+        const collateralTypes = allSafesData ? vaultsData?.collateralTypes : undefined
+        for (const cTypeData of collateralTypes ?? []) {
             dataByCType[cTypeData.id] = {
                 cType: cTypeData.id,
                 totalMinted: cTypeData.debtAmount,
@@ -126,7 +123,7 @@ export function useMinterVaults(address?: string): MinterVaultsData {
             }
         }
 
-        for (const safe of allSafesData.safes) {
+        for (const safe of allSafesData?.safes ?? []) {
             const cTypeId = safe.collateralType.id
             if (!dataByCType[cTypeId]) continue
 
@@ -142,7 +139,9 @@ export function useMinterVaults(address?: string): MinterVaultsData {
             }
         }
 
-        if (dataByCType.HAIAEROV2 && borrowerSnapshot) {
+        if (borrowerSnapshot) {
+            // Keep the RPC result available even when the legacy market queries are loading.
+            dataByCType.HAIAEROV2 ??= { cType: 'HAIAEROV2', totalMinted: '0', userMinted: '0', userDebtMapping: {} }
             dataByCType.HAIAEROV2.borrowerSnapshot = borrowerSnapshot
         }
         return dataByCType

@@ -96,6 +96,8 @@ export function useEarnStrategies() {
         // Store state data
         tokensData,
         userPositionsList,
+        ownerVaultsLoaded,
+        ownerVaultsBlock,
         // Loading/error states
         coreDataLoaded,
         storeDataLoaded,
@@ -213,19 +215,25 @@ export function useEarnStrategies() {
                 const dailyKite = aeroRewardsActive ? rewards.KITE : 0
                 const kiteUsd = Number(veloPrices?.KITE?.raw)
                 const debt = snapshot?.totalDebt ?? Number(cType.debtAmount) * Number(cType.accumulatedRate)
+                const scopedDebt = ownerVaultsLoaded && address ? cTypeUserPosition ?? 0 : undefined
+                const indexedDebt =
+                    address && snapshot?.walletDebts ? snapshot.walletDebts[address.toLowerCase()] ?? 0 : undefined
+                // Vaults reads the connected owner's SAFEs directly. Keep that position visible
+                // while the index catches up, including a repayment to zero.
+                const ownerIsNewer =
+                    snapshot && ownerVaultsBlock !== undefined && ownerVaultsBlock > snapshot.blockNumber
+                const walletDebt = ownerIsNewer ? scopedDebt ?? indexedDebt : indexedDebt ?? scopedDebt
                 const personal = getHaiAeroBorrowApr(
                     snapshot,
                     dailyKite,
                     kiteUsd,
                     haiMarketPriceUsd,
                     address,
-                    cTypeUserPosition
+                    walletDebt
                 )?.boost
                 strategy.tvl = (debt || 0) * haiMarketPriceUsd
-                strategy.userPosition = address
-                    ? (snapshot ? snapshot.walletDebts[address.toLowerCase()] ?? 0 : cTypeUserPosition ?? 0) *
-                      haiMarketPriceUsd
-                    : 0
+                strategy.userPosition = (walletDebt ?? 0) * haiMarketPriceUsd
+                strategy.hasPosition = (walletDebt ?? 0) > 0
                 strategy.boostAPR = personal
                     ? {
                           baseAPR: personal.baseApr * 100,
@@ -238,7 +246,7 @@ export function useEarnStrategies() {
                 strategy.aprLabel = 'pool APR on borrowed HAI'
                 strategy.aprUnavailable = !personal && strategy.poolApr === undefined
                 strategy.apr = strategy.poolApr ?? 0
-                if (strategy.userPosition > 0) {
+                if (strategy.hasPosition) {
                     strategy.actionUnavailable = undefined
                     strategy.earnLink = '/vaults?tab=user'
                 }
@@ -252,6 +260,8 @@ export function useEarnStrategies() {
         haiMarketPriceUsd,
         userPositionByCollateral,
         individualVaultBoosts,
+        ownerVaultsLoaded,
+        ownerVaultsBlock,
         veloPrices?.KITE?.raw,
         aeroRewardsActive,
         isOpenableCollateral,

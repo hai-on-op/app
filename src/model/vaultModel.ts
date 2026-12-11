@@ -18,9 +18,14 @@ import { type WrapTokenProps, handleWrapToken } from '~/utils/wrapToken'
 import { timeout } from '~/utils/time'
 import { ActionState } from '~/utils/constants'
 
+type OwnerVaultList = { owner: string; block?: number; vaults: IVault[] }
+
 export interface VaultModel {
     list: Array<IVault>
-    setList: Action<VaultModel, Array<IVault>>
+    listSource?: Pick<OwnerVaultList, 'owner' | 'block'>
+    listRequest: { owner?: string; revision: number }
+    selectListOwner: Action<VaultModel, { owner?: string; refresh?: boolean }>
+    setList: Action<VaultModel, Array<IVault> | OwnerVaultList>
     fetchLiquidationData: Thunk<VaultModel, IFetchLiquidationDataPayload, any, StoreModel>
     fetchUserVaults: Thunk<VaultModel, IFetchVaultsPayload, any, StoreModel>
 
@@ -99,8 +104,17 @@ const DEFAULT_VAULT_DATA: IVaultData = {
 
 export const vaultModel: VaultModel = {
     list: [],
+    listRequest: { revision: 0 },
+    selectListOwner: action((state, { owner, refresh }) => {
+        if (state.listRequest.owner !== owner) {
+            state.list = []
+            state.listSource = undefined
+        } else if (!refresh) return
+        state.listRequest = { owner, revision: state.listRequest.revision + 1 }
+    }),
     setList: action((state, payload) => {
-        state.list = payload
+        state.list = Array.isArray(payload) ? payload : payload.vaults
+        state.listSource = Array.isArray(payload) ? undefined : { owner: payload.owner, block: payload.block }
     }),
     fetchLiquidationData: thunk(async (actions, payload) => {
         const data = await fetchLiquidationData(payload)
@@ -110,30 +124,36 @@ export const vaultModel: VaultModel = {
         return data
     }),
     fetchUserVaults: thunk(async (actions, payload, { getStoreActions, getState }) => {
+        if (payload.signal?.aborted) return
         const storeActions = getStoreActions()
-        const state = getState()
-        const { transactionState } = state
+        const owner = payload.address.toLowerCase()
+        actions.selectListOwner({ owner, refresh: true })
+        const { listRequest, transactionState } = getState()
+        // The SDK reads at latest. Sample first so the owner data can only
+        // supersede a borrower snapshot that predates the start of this read.
+        const block = payload.recordReadBlock
+            ? await payload.geb.provider.getBlockNumber().catch(() => undefined)
+            : undefined
         const fetched = await fetchUserVaults(payload)
-        const chainId = payload.chainId
+        if (!fetched || payload.signal?.aborted || getState().listRequest.revision !== listRequest.revision) return
 
-        if (fetched && !payload.signal?.aborted) {
-            actions.setList(fetched.userVaults)
-            if (fetched.userVaults.length > 0) {
-                storeActions.connectWalletModel.setStep(2)
-            } else if (transactionState === ActionState.ERROR) {
-                storeActions.connectWalletModel.setIsStepLoading(false)
-            }
-            actions.setLiquidationData(fetched.liquidationData)
+        actions.setList({ owner, vaults: fetched.userVaults, block })
+        actions.setLiquidationData(fetched.liquidationData)
+        if (payload.updateWalletState === false) return fetched
 
-            if (fetched.availableHAI && chainId) {
-                storeActions.connectWalletModel.updateHaiBalance({
-                    chainId,
-                    balance: fetched.availableHAI,
-                })
-            }
-            await timeout(200)
-            return fetched
+        if (fetched.userVaults.length > 0) {
+            storeActions.connectWalletModel.setStep(2)
+        } else if (transactionState === ActionState.ERROR) {
+            storeActions.connectWalletModel.setIsStepLoading(false)
         }
+        if (fetched.availableHAI && payload.chainId) {
+            storeActions.connectWalletModel.updateHaiBalance({
+                chainId: payload.chainId,
+                balance: fetched.availableHAI,
+            })
+        }
+        await timeout(200)
+        return fetched
     }),
 
     singleVault: undefined,

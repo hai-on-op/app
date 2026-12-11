@@ -15,8 +15,9 @@ import { VITE_MAINNET_PUBLIC_RPC } from '~/utils/constants'
 import { client } from '~/utils/graphql/client'
 
 export interface BorrowerSnapshot {
+    blockNumber: number
     totalDebt: number
-    walletDebts: Record<string, number>
+    walletDebts?: Record<string, number>
 }
 
 const chain = createPublicClient({ chain: optimism, transport: http(VITE_MAINNET_PUBLIC_RPC) })
@@ -29,6 +30,16 @@ const abi = parseAbi([
     'function owner() view returns (address)',
 ])
 
+const indexHeadQuery = gql`
+    query HaiAeroBorrowerIndexHead {
+        _meta {
+            block {
+                number
+            }
+            hasIndexingErrors
+        }
+    }
+`
 const query = gql`
     query HaiAeroBorrowerPage($block: Int!, $after: ID!) {
         _meta(block: { number: $block }) {
@@ -43,7 +54,7 @@ const query = gql`
             first: 200
             orderBy: id
             orderDirection: asc
-            where: { collateralType: "HAIAEROV2", debt_gt: "0", id_gt: $after }
+            where: { collateralType: "HAIAEROV2", id_gt: $after }
         ) {
             id
             safeId
@@ -101,20 +112,23 @@ async function resolveOwners(owners: Address[], blockNumber: bigint) {
     return resolved
 }
 
-export async function readHaiAeroBorrowers(): Promise<BorrowerSnapshot> {
+async function readWalletDebts(blockNumber: bigint, blockHash: string, total: bigint, rate: bigint) {
+    if (!total) return {}
+    const { data: head } = await client.query<Pick<BorrowerPage, '_meta'>>({
+        query: indexHeadQuery,
+        fetchPolicy: 'no-cache',
+    })
+    if (head._meta?.hasIndexingErrors !== false) throw new Error('Incomplete haiAERO v2 borrower index')
+    // The index discovers candidate vaults. Read all balances and owners at the
+    // same RPC head, including vaults that changed after the index's last block.
+    const indexNumber = Math.min(Number(blockNumber), head._meta.block.number)
+    const indexHash =
+        indexNumber === Number(blockNumber)
+            ? blockHash
+            : (await chain.getBlock({ blockNumber: BigInt(indexNumber) })).hash
     const collateral = stringToHex('HAIAEROV2', { size: 32 })
     const engine = { address: getAddress(addresses.GEB_SAFE_ENGINE), abi }
     const manager = { address: getAddress(addresses.SAFE_MANAGER), abi }
-    const [chainId, block] = await Promise.all([chain.getChainId(), chain.getBlock({ blockTag: 'finalized' })])
-    if (chainId !== optimism.id || !block.hash) throw new Error('Missing finalized Optimism block')
-    const blockNumber = block.number
-    const [total, , rate] = await chain.readContract({
-        ...engine,
-        functionName: 'cData',
-        args: [collateral],
-        blockNumber,
-    })
-    if (!rate) throw new Error('Missing haiAERO v2 debt rate')
     const debts = new Map<Address, bigint>()
     const seen = new Set<Address>()
     let indexed = BigInt(0)
@@ -122,70 +136,81 @@ export async function readHaiAeroBorrowers(): Promise<BorrowerSnapshot> {
     while (indexed < total) {
         const { data } = await client.query<BorrowerPage>({
             query,
-            variables: { block: Number(blockNumber), after },
+            variables: { block: indexNumber, after },
             fetchPolicy: 'no-cache',
         })
         const { safes, _meta } = data
         if (
             _meta?.hasIndexingErrors !== false ||
-            _meta.block.number !== Number(blockNumber) ||
-            (_meta.block.hash && _meta.block.hash.toLowerCase() !== block.hash.toLowerCase()) ||
+            _meta.block.number !== indexNumber ||
+            (_meta.block.hash && _meta.block.hash.toLowerCase() !== indexHash.toLowerCase()) ||
             !safes.length
-        ) {
+        )
             throw new Error('Incomplete haiAERO v2 borrower index')
-        }
-        const managed = safes.filter((safe) => safe.safeId != null)
-        const [principals, positions] = await Promise.all([
-            chain.multicall({
-                blockNumber,
-                allowFailure: false,
-                contracts: safes.map((safe) => ({
-                    ...engine,
-                    functionName: 'safes' as const,
-                    args: [collateral, getAddress(safe.safeHandler)] as const,
-                })),
-            }),
-            chain.multicall({
-                blockNumber,
-                allowFailure: false,
-                contracts: managed.map((safe) => ({
-                    ...manager,
-                    functionName: 'safeData' as const,
-                    args: [BigInt(safe.safeId!)] as const,
-                })),
-            }),
-        ])
+        const principals = await chain.multicall({
+            blockNumber,
+            allowFailure: false,
+            contracts: safes.map((safe) => ({
+                ...engine,
+                functionName: 'safes' as const,
+                args: [collateral, getAddress(safe.safeHandler)] as const,
+            })),
+        })
+        const active = safes.flatMap((safe, i) => {
+            const handler = getAddress(safe.safeHandler)
+            if (seen.has(handler) || safe.id <= after) throw new Error('Inconsistent haiAERO v2 vault index')
+            after = safe.id
+            seen.add(handler)
+            const debt = principals[i][1]
+            return debt ? [{ handler, safeId: safe.safeId, debt }] : []
+        })
+        const managed = active.filter((safe) => safe.safeId != null)
+        const positions = await chain.multicall({
+            blockNumber,
+            allowFailure: false,
+            contracts: managed.map((safe) => ({
+                ...manager,
+                functionName: 'safeData' as const,
+                args: [BigInt(safe.safeId!)] as const,
+            })),
+        })
         const managedOwners = new Map(
             positions.map(([owner, , handler, type], i) => {
-                if (handler !== getAddress(managed[i].safeHandler) || type !== collateral || owner === zeroAddress) {
+                if (handler !== managed[i].handler || type !== collateral || owner === zeroAddress)
                     throw new Error('Inconsistent haiAERO v2 vault')
-                }
                 return [handler, owner] as const
             })
         )
-        const owners = safes.map(
-            ({ safeHandler }) => managedOwners.get(getAddress(safeHandler)) ?? getAddress(safeHandler)
-        )
+        const owners = active.map(({ handler }) => managedOwners.get(handler) ?? handler)
         const resolved = await resolveOwners(owners, blockNumber)
-        safes.forEach((safe, i) => {
-            const handler = getAddress(safe.safeHandler)
-            const debt = principals[i][1]
-            if (seen.has(handler) || !debt || safe.id <= after) throw new Error('Inconsistent haiAERO v2 principal')
-            seen.add(handler)
+        active.forEach(({ debt }, i) => {
             indexed += debt
             const wallet = resolved.get(owners[i])!
             debts.set(wallet, (debts.get(wallet) ?? BigInt(0)) + debt)
-            after = safe.id
         })
     }
     if (indexed !== total) throw new Error('Incomplete haiAERO v2 principal')
-    // The current distributor exclusion list is empty. The displayed APR is an
-    // estimate of the current allocation, not a statement of earned rewards.
-    const accrued = (principal: bigint) => Number(formatUnits(principal * rate, 45))
-    return {
-        totalDebt: accrued(total),
-        walletDebts: Object.fromEntries(
-            Array.from(debts, ([wallet, principal]) => [wallet.toLowerCase(), accrued(principal)])
-        ),
-    }
+    // The current distributor exclusion list is empty.
+    return Object.fromEntries(
+        Array.from(debts, ([wallet, principal]) => [wallet.toLowerCase(), Number(formatUnits(principal * rate, 45))])
+    )
+}
+
+export async function readHaiAeroBorrowers(): Promise<BorrowerSnapshot> {
+    const collateral = stringToHex('HAIAEROV2', { size: 32 })
+    const engine = { address: getAddress(addresses.GEB_SAFE_ENGINE), abi }
+    const [chainId, block] = await Promise.all([chain.getChainId(), chain.getBlock({ blockTag: 'latest' })])
+    if (chainId !== optimism.id || !block.hash) throw new Error('Missing Optimism block')
+    const [total, , rate] = await chain.readContract({
+        ...engine,
+        functionName: 'cData',
+        args: [collateral],
+        blockNumber: block.number,
+    })
+    if (!rate) throw new Error('Missing haiAERO v2 debt rate')
+    // Even if the index hasn't seen a newly opened vault, the SAFE engine already knows the total.
+    const walletDebts = await readWalletDebts(block.number, block.hash, total, rate).catch(() => undefined)
+    const canonical = await chain.getBlock({ blockNumber: block.number })
+    if (canonical.hash !== block.hash) throw new Error('Optimism block changed while reading haiAERO v2 positions')
+    return { blockNumber: Number(block.number), totalDebt: Number(formatUnits(total * rate, 45)), walletDebts }
 }

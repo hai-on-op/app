@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { calculateVaultBorrowApr, getHaiAeroBorrowApr } from './vaultBorrow'
 
 describe('haiAERO v2 borrower rewards', () => {
-    const sole = { totalDebt: 160, walletDebts: { alice: 160 } }
+    const sole = { blockNumber: 1, totalDebt: 160, walletDebts: { alice: 160 } }
 
     it('allocates the single daily budget to the sole borrower despite a doubled weight', () => {
         const result = getHaiAeroBorrowApr(sole, 50, 0.44, 1.535, 'Alice', 160)!
@@ -12,7 +12,7 @@ describe('haiAERO v2 borrower rewards', () => {
     })
 
     it('normalizes distinct owner weights across the entire debt-weighted campaign', () => {
-        const snapshot = { totalDebt: 4, walletDebts: { alice: 1, bob: 3 } }
+        const snapshot = { blockNumber: 1, totalDebt: 4, walletDebts: { alice: 1, bob: 3 } }
         const [alice, bob] = ['alice', 'bob'].map((user) => getHaiAeroBorrowApr(snapshot, 50, 1, 1, user)!.boost!)
         expect(alice.myBoost).toBe(1.25)
         expect(bob.myBoost).toBe(1.75)

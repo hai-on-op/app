@@ -136,6 +136,8 @@ export type IFetchLiquidationDataPayload = {
 }
 
 export type IFetchVaultsPayload = {
+    recordReadBlock?: boolean
+    updateWalletState?: boolean
     signal?: AbortSignal
     address: string
     geb: Geb

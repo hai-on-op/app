@@ -46,6 +46,8 @@ interface UserPosition {
     [key: string]: unknown
 }
 
+const emptyVaults: UserPosition[] = []
+
 interface EarnDataState {
     // Raw data
     systemStateData: { systemStates: Array<{ erc20CoinTotalSupply: string; [key: string]: unknown }> } | undefined
@@ -73,6 +75,8 @@ interface EarnDataState {
 
     // Store state data
     tokensData: Record<string, TokenData>
+    ownerVaultsLoaded: boolean
+    ownerVaultsBlock?: number
     userPositionsList: UserPosition[]
     stakingApyData: Array<{ id: number; rpToken: string; rpRate: BigNumber }>
     tokensFetchedData: Record<string, TokenFetchData>
@@ -95,9 +99,11 @@ export function useEarnData(): EarnDataState {
     // Store state data
     const {
         connectWalletModel: { tokensFetchedData, tokensData },
-        vaultModel: { list: userPositionsList },
+        vaultModel: { list, listSource },
         stakingModel: { stakingApyData },
     } = useStoreState((state) => state)
+    const ownerVaultsLoaded = !!address && listSource?.owner === address.toLowerCase()
+    const userPositionsList = ownerVaultsLoaded ? list : emptyVaults
     const stakingContext = useStakingData()
 
     // 1. Load system state data
@@ -193,6 +199,8 @@ export function useEarnData(): EarnDataState {
 
         // Store state data
         tokensData,
+        ownerVaultsLoaded,
+        ownerVaultsBlock: ownerVaultsLoaded ? listSource?.block : undefined,
         userPositionsList,
         stakingApyData,
         tokensFetchedData,
