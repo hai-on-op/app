@@ -7,5 +7,6 @@ export {
     approveAeroV2,
     waitForAeroV2Approval,
     executeAeroV2,
+    recoverAeroV2MessageId,
     checkAeroV2Delivery,
 } from './service'
