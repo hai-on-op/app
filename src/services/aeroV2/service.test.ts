@@ -3,6 +3,7 @@ import type { Signer } from 'ethers'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getAeroV2Config, LEGACY_SOURCES } from './config'
+import { MAILBOX_ABI } from './abi'
 import {
     approveAeroV2,
     checkAeroV2Delivery,
@@ -10,6 +11,7 @@ import {
     getAeroV2Balances,
     getAeroV2Nfts,
     quoteAeroV2,
+    recoverAeroV2MessageId,
     waitForAeroV2Approval,
 } from './service'
 import type { AeroV2Action, AeroV2ChainId } from './types'
@@ -425,6 +427,61 @@ describe('Hyperlane burn and mint bridge', () => {
         expect(result.hash).toBe(HASH)
         expect(result.messageId).toBeUndefined()
         expect(result.trackingError).toContain('do not send it again')
+    })
+
+    it.each([10, 8453] as const)('recovers the verified dispatch from a saved bridge on chain %s', async (chainId) => {
+        const quote = await quoteAeroV2({ ...bridge, chainId }, ACCOUNT)
+        const result = await executeAeroV2(quote, signer(chainId))
+        const saved = { ...result, account: ACCOUNT, wrapperAddress: quote.wrapperAddress, outputWei: quote.outputWei }
+        expect(saved.messageId).toBeUndefined()
+
+        const pad = (address: string) => ethers.utils.hexZeroPad(address, 32)
+        const message = ethers.utils.solidityPack(
+            ['uint8', 'uint32', 'uint32', 'bytes32', 'uint32', 'bytes32', 'bytes32', 'uint256'],
+            [
+                3,
+                17,
+                chainId,
+                pad(saved.wrapperAddress),
+                saved.destinationChainId,
+                pad(saved.destinationWrapperAddress!),
+                pad(ACCOUNT),
+                saved.outputWei,
+            ]
+        )
+        const messageId = ethers.utils.keccak256(message)
+        const mailbox = new ethers.utils.Interface(MAILBOX_ABI)
+        const log = (name: string, args: unknown[]) => ({
+            address: quote.sourceMailbox,
+            ...mailbox.encodeEventLog(mailbox.getEvent(name), args),
+        })
+        const receipt = {
+            from: ACCOUNT,
+            to: saved.wrapperAddress,
+            status: 1,
+            transactionHash: HASH,
+            logs: [
+                log('Dispatch', [
+                    saved.wrapperAddress,
+                    saved.destinationChainId,
+                    pad(saved.destinationWrapperAddress!),
+                    message,
+                ]),
+                log('DispatchId', [messageId]),
+            ],
+        }
+        const getReceipt = vi.fn().mockResolvedValue(receipt)
+        mocks.providers.get(chainId).getTransactionReceipt = getReceipt
+        expect(await recoverAeroV2MessageId(saved)).toBe(messageId)
+        expect(getReceipt).toHaveBeenCalledWith(HASH)
+
+        await expect(recoverAeroV2MessageId({ ...saved, outputWei: '1' })).rejects.toThrow('unique bridge message')
+        await expect(recoverAeroV2MessageId({ ...saved, account: OTHER })).rejects.toThrow('does not match')
+        await expect(recoverAeroV2MessageId({ ...saved, destinationWrapperAddress: OTHER })).rejects.toThrow(
+            'route configuration changed'
+        )
+        getReceipt.mockResolvedValueOnce({ ...receipt, transactionHash: ethers.constants.HashZero })
+        await expect(recoverAeroV2MessageId(saved)).rejects.toThrow('receipt is unavailable')
     })
 
     it('tracks destination mailbox delivery instead of destination balance changes', async () => {
