@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ethers } from 'ethers'
 import { ThemeProvider } from 'styled-components'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AeroV2Panel } from '../AeroV2Panel'
@@ -55,7 +56,8 @@ function renderPanel(props: Parameters<typeof AeroV2Panel>[0] = {}) {
     return render(
         <ThemeProvider theme={darkTheme}>
             <AeroV2Panel {...props} />
-        </ThemeProvider>
+        </ThemeProvider>,
+        { wrapper: MemoryRouter }
     )
 }
 
@@ -139,6 +141,12 @@ describe('AeroV2Panel', () => {
     })
 
     afterEach(cleanup)
+
+    it('links to the Optimism vault from the mint panel', () => {
+        const vaultLink = { href: '/vaults/open?collateral=HAIAEROV2', label: 'Open a haiAERO v2 vault' }
+        renderPanel({ vaultLink })
+        expect(screen.getByRole('link', { name: vaultLink.label }).getAttribute('href')).toBe(vaultLink.href)
+    })
 
     it('keeps every write action disabled when the V3 contracts are unavailable', () => {
         available = false

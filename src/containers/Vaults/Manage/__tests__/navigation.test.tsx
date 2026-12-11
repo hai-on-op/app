@@ -16,7 +16,13 @@ vi.mock('~/providers/AnalyticsProvider', () => ({
 }))
 vi.mock('~/store', () => {
     const state = {
-        connectWalletModel: { tokensData: { HAIVELOV2: { isCollateral: true }, ALETH: { isCollateral: true } } },
+        connectWalletModel: {
+            tokensData: {
+                HAIVELOV2: { isCollateral: true },
+                HAIAEROV2: { isCollateral: true },
+                ALETH: { isCollateral: true },
+            },
+        },
     }
     return { useStoreState: (selector: (value: typeof state) => unknown) => selector(state) }
 })
@@ -34,7 +40,7 @@ vi.mock('~/components/TokenArray', () => ({ RewardsTokenArray: () => <div>Legacy
 vi.mock('~/components/Modal/MigrateHaiVeloV2Modal', () => ({ MigrateHaiVeloV2Modal: () => null }))
 vi.mock('../Overview', () => ({ Overview: () => <div>Legacy vault overview</div> }))
 vi.mock('../HaiVeloOverview', () => ({ HaiVeloOverview: () => <div>Legacy haiVELO overview</div> }))
-vi.mock('../VaultActions', () => ({ VaultActions: () => <div>Legacy vault actions</div> }))
+vi.mock('../VaultActions', () => ({ VaultActions: () => <div>Vault actions</div> }))
 vi.mock('../MintHaiVeloActions', () => ({ MintHaiVeloActions: () => <div>Legacy haiVELO mint form</div> }))
 vi.mock('../ManageDropdown', () => ({ ManageDropdown: () => <div>Legacy vault selector</div> }))
 vi.mock('../../VaultById/ActivityTable', () => ({ ActivityTable: () => <div>Legacy vault activity</div> }))
@@ -50,14 +56,17 @@ vi.mock('../Minter/AeroV2Panel', () => ({
         initialMode,
         initialSource,
         onLegacyBridge,
+        vaultLink,
     }: {
         initialMode: string
         initialSource: string
         onLegacyBridge: () => void
+        vaultLink?: { href: string; label: string }
     }) => (
         <section aria-label="haiAERO v2 form">
             <div>Initial action: {initialMode}</div>
             <div>Migration source: {initialSource}</div>
+            {vaultLink && <a href={vaultLink.href}>{vaultLink.label}</a>}
             <button onClick={onLegacyBridge}>Bridge old tokens to Optimism</button>
         </section>
     ),
@@ -106,6 +115,9 @@ describe('haiAERO v2 route integration', () => {
 
         expect(screen.getByRole('region', { name: 'haiAERO v2 form' })).toBeTruthy()
         expect(screen.getByText('Initial action: mint')).toBeTruthy()
+        expect(screen.getByRole('link', { name: 'Open a haiAERO v2 vault' }).getAttribute('href')).toBe(
+            '/vaults/open?collateral=HAIAEROV2'
+        )
         expect(screen.queryByText('Legacy haiAERO mint form')).toBeNull()
         expect(screen.queryByText('Legacy rewards')).toBeNull()
         expect(screen.queryByText('Legacy vault selector')).toBeNull()
@@ -119,14 +131,26 @@ describe('haiAERO v2 route integration', () => {
 
         useVault.mockReturnValue({
             action: VaultAction.DEPOSIT_BORROW,
-            vault: { id: '42', collateralName: 'HAIAERO' },
+            vault: { id: '42', collateralName: 'HAIAEROV2' },
             updateForm,
         })
         rerender()
 
         expect(screen.getByText('Initial action: bridge')).toBeTruthy()
-        expect(screen.queryByText('Legacy vault actions')).toBeNull()
+        expect(screen.getByRole('link', { name: 'Manage haiAERO v2 vault #42' }).getAttribute('href')).toBe(
+            '/vaults/manage?id=42'
+        )
+        expect(screen.queryByText('Vault actions')).toBeNull()
         expectV2OnlyNavigation()
+    })
+
+    it('opens the Optimism vault form for haiAERO v2 without legacy mint or rewards controls', () => {
+        renderRoute('/vaults/open?collateral=HAIAEROV2')
+
+        expect(screen.getByRole('button', { name: 'Create Vault', pressed: true })).toBeTruthy()
+        expect(screen.getByText('Vault actions')).toBeTruthy()
+        expect(screen.queryByText('Legacy haiAERO mint form')).toBeNull()
+        expect(screen.queryByText('Legacy rewards')).toBeNull()
     })
 
     it('uses the destination page instead of stale vault state when changing minter routes', () => {
@@ -161,7 +185,7 @@ describe('haiAERO v2 route integration', () => {
             expectV2OnlyNavigation()
             expect(screen.getByText('Initial action: mint')).toBeTruthy()
             expect(screen.queryByText('Legacy haiAERO mint form')).toBeNull()
-            expect(screen.queryByText('Legacy vault actions')).toBeNull()
+            expect(screen.queryByText('Vault actions')).toBeNull()
             expect(screen.queryByText('Legacy vault activity')).toBeNull()
         }
     )
@@ -234,14 +258,14 @@ describe('haiAERO v2 route integration', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Create legacy vault' }))
         expect(history.location.search).toBe('?tab=manage')
-        expect(screen.getByText('Legacy vault actions')).toBeTruthy()
+        expect(screen.getByText('Vault actions')).toBeTruthy()
 
         fireEvent.click(screen.getByRole('button', { name: 'Mint haiVELO' }))
         expect(history.location.search).toBe('?tab=legacy-mint')
         expect(screen.getByText('Legacy haiVELO mint form')).toBeTruthy()
 
         act(() => history.goBack())
-        expect(screen.getByText('Legacy vault actions')).toBeTruthy()
+        expect(screen.getByText('Vault actions')).toBeTruthy()
     })
 
     it('lets haiVELO v1 vault owners enter the new migration without mixing in the old migration modal', () => {
@@ -251,7 +275,7 @@ describe('haiAERO v2 route integration', () => {
             updateForm,
         })
         const { history } = renderRoute('/vaults/manage?id=12')
-        expect(screen.getByText('Legacy vault actions')).toBeTruthy()
+        expect(screen.getByText('Vault actions')).toBeTruthy()
 
         fireEvent.click(screen.getByRole('button', { name: 'Migrate to haiAERO v2' }))
 
@@ -267,7 +291,7 @@ describe('haiAERO v2 route integration', () => {
             renderRoute(`/vaults/open?collateral=${symbol}&tab=manage`)
 
             expect(screen.queryByRole('button', { name: 'Create Vault' })).toBeNull()
-            expect(screen.queryByText('Legacy vault actions')).toBeNull()
+            expect(screen.queryByText('Vault actions')).toBeNull()
         }
     )
 
@@ -280,7 +304,7 @@ describe('haiAERO v2 route integration', () => {
         renderRoute('/vaults/manage?id=7')
 
         expect(screen.getByRole('button', { name: 'Manage', pressed: true })).toBeTruthy()
-        expect(screen.getByText('Legacy vault actions')).toBeTruthy()
+        expect(screen.getByText('Vault actions')).toBeTruthy()
     })
 
     it('keeps legacy haiAERO vault management and activity reachable through the vault route', () => {
@@ -290,7 +314,7 @@ describe('haiAERO v2 route integration', () => {
             updateForm,
         })
         const { history } = renderRoute('/vaults/manage?id=42')
-        expect(screen.getByText('Legacy vault actions')).toBeTruthy()
+        expect(screen.getByText('Vault actions')).toBeTruthy()
         expect(screen.getByText('Legacy vault selector')).toBeTruthy()
         expect(screen.queryByRole('region', { name: 'haiAERO v2 form' })).toBeNull()
 
@@ -299,6 +323,6 @@ describe('haiAERO v2 route integration', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Manage legacy vault' }))
         expect(new URLSearchParams(history.location.search).get('id')).toBe('42')
-        expect(screen.getByText('Legacy vault actions')).toBeTruthy()
+        expect(screen.getByText('Vault actions')).toBeTruthy()
     })
 })

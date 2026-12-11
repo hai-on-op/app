@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 
-import { Status, formatNumberWithStyle, returnWalletAddress } from '~/utils'
+import { Status, formatCollateralLabel, formatNumberWithStyle, returnWalletAddress } from '~/utils'
 import { useStoreActions, useStoreState } from '~/store'
 import { useMediaQuery, useVaultsByOwner } from '~/hooks'
 
@@ -138,7 +138,7 @@ export function VaultsByOwner() {
                                                         })}
                                                     </Text>
                                                     <TokenArray tokens={[collateralToken as any]} hideLabel size={24} />
-                                                    <Text>{collateralToken}</Text>
+                                                    <Text>{formatCollateralLabel(collateralToken)}</Text>
                                                 </Flex>
                                             ) : (
                                                 <Grid $columns="1fr 24px 48px" $align="center" $gap={8}>
@@ -148,7 +148,7 @@ export function VaultsByOwner() {
                                                         })}
                                                     </Text>
                                                     <TokenArray tokens={[collateralToken as any]} hideLabel size={24} />
-                                                    <Text>{collateralToken}</Text>
+                                                    <Text>{formatCollateralLabel(collateralToken)}</Text>
                                                 </Grid>
                                             ),
                                         },

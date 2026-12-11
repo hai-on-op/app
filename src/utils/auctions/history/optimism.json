@@ -9495,6 +9495,12 @@
             ]
         },
         {
+            "symbol": "HAIAEROV2",
+            "type": "COLLATERAL",
+            "address": "0xa96075dE755C9C88958f49323204cd1aD1550b1a",
+            "logs": []
+        },
+        {
             "symbol": "APXETH",
             "type": "COLLATERAL",
             "address": "0xCe2F288305d204B539Cb2637a055488a4E284b90",
