@@ -1,6 +1,6 @@
 {
     "rewrites": [{
-        "source": "/(.*)",
+        "source": "/((?!assets/).*)",
         "destination": "/index.html"
     }],
     "outputDirectory": "build"
