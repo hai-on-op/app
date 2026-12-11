@@ -33,7 +33,7 @@ export interface DailyUserData {
     dailyEarned: Record<string, number>
     dailyStrategyEarned: Record<string, Record<string, number>>
     dailyStrategyShare: Record<string, Record<string, number>>
-    strategyPositions: Record<string, Record<string, StrategyPosition>>
+    strategyPositions?: Record<string, Record<string, StrategyPosition>>
     kiteStaked: number
     kiteShare: number
     boosts: Record<string, number>

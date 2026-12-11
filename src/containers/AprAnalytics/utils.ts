@@ -1,4 +1,4 @@
-import type { StrategyAprResult, AprComponent, BoostData } from '~/apr/types'
+import type { StrategyAprResult } from '~/apr/types'
 
 export function formatApr(value: number): string {
     const pct = value * 100
@@ -18,9 +18,7 @@ export function formatUsd(value: number): string {
     return '$0.00'
 }
 
-export function formatBoost(value: number): string {
-    return `${value.toFixed(2)}x`
-}
+export { formatRewardBoost as formatBoost } from '~/utils/formatting'
 
 export function formatNumber(value: number): string {
     if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`
@@ -38,6 +36,7 @@ export function getStrategyLabel(id: string): string {
         'kite-staking': 'KITE Staking',
         'haibold-curve-lp': 'HAI-BOLD Curve LP',
         'haivelo-velo-lp': 'haiVELO/VELO LP',
+        'haiaero-v2-aero-lp': 'haiAERO v2/AERO LP',
     }
     if (labels[id]) return labels[id]
     if (id.startsWith('vault-')) return `Mint ${id.replace('vault-', '')}`
@@ -81,26 +80,33 @@ export function getAprColor(apr: number): string {
     return 'inherit'
 }
 
+export function unpricedBorrowToken(strategy: StrategyAprResult) {
+    const token = strategy.positionTokens[0]
+    return strategy.id === 'vault-HAIAEROV2' && token && !(token.priceUsd > 0) ? token : undefined
+}
+
 export function sortByTvl(a: StrategyAprResult, b: StrategyAprResult): number {
     return b.tvl - a.tvl
 }
 
-export function sortByApr(a: StrategyAprResult, b: StrategyAprResult): number {
-    return b.effectiveApr - a.effectiveApr
+export function displayedApr(strategy: StrategyAprResult): number {
+    return strategy.boost?.boostedApr ?? strategy.poolApr ?? strategy.effectiveApr
 }
 
-/**
- * Calculate estimated daily rewards in USD from APR and TVL.
- * dailyRewardUsd = (baseApr * tvl) / 365
- */
+export function sortByApr(a: StrategyAprResult, b: StrategyAprResult): number {
+    return Number(!!a.aprUnavailable) - Number(!!b.aprUnavailable) || displayedApr(b) - displayedApr(a)
+}
+
 export function estimateDailyRewardsUsd(strategy: StrategyAprResult): number {
-    return (strategy.baseApr * strategy.tvl) / 365
+    return strategy.aprUnavailable ? 0 : ((strategy.poolApr ?? strategy.baseApr) * strategy.tvl) / 365
 }
 
 /**
  * Calculate estimated daily rewards for user from APR and position.
  */
-export function estimateUserDailyRewardsUsd(strategy: StrategyAprResult): number {
+export function estimateUserDailyRewardsUsd(strategy: StrategyAprResult): number | undefined {
+    if (strategy.aprUnavailable || strategy.userPosition <= 0) return undefined
+    if (strategy.poolApr !== undefined && !strategy.boost) return undefined
     const apr = strategy.boost?.boostedApr ?? strategy.baseApr
     return (apr * strategy.userPosition) / 365
 }

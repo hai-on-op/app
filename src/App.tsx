@@ -128,9 +128,11 @@ function HaiBoldCurveLpStakeRoute() {
 
 function AprAnalyticsRoute() {
     return (
-        <AprProvider>
-            <AprAnalytics />
-        </AprProvider>
+        <StakingProvider>
+            <AprProvider analyticsOverview>
+                <AprAnalytics />
+            </AprProvider>
+        </StakingProvider>
     )
 }
 

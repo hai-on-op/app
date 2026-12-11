@@ -4,8 +4,14 @@ import { useAprEngine } from './useAprEngine'
 
 const AprContext = createContext<AprContextValue | undefined>(undefined)
 
-export function AprProvider({ children }: { children: React.ReactNode }) {
-    const value = useAprEngine()
+export function AprProvider({
+    children,
+    analyticsOverview = false,
+}: {
+    children: React.ReactNode
+    analyticsOverview?: boolean
+}) {
+    const value = useAprEngine(analyticsOverview)
     return <AprContext.Provider value={value}>{children}</AprContext.Provider>
 }
 

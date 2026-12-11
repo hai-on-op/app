@@ -3,6 +3,7 @@ import { createPublicClient, getAddress, http, parseAbi, type Address } from 'vi
 import { base, optimism } from 'viem/chains'
 
 import { haiAeroAeroLp as pool } from '~/staking/configs/haiAeroAeroLp'
+import { haiBoldCurveLpConfig } from '~/staking/configs/haiBoldCurveLp'
 import { kiteConfig } from '~/staking/configs/kite'
 import { VITE_MAINNET_PUBLIC_RPC } from '~/utils/constants'
 import { client } from '~/utils/graphql/client'
@@ -69,14 +70,23 @@ async function kiteOwnerCandidates() {
     }
 }
 
-export async function readAeroLpWeights() {
-    const wallets = await kiteOwnerCandidates()
-    const [opBlock, baseBlock] = await Promise.all([opStakeClient.getBlock(), baseStakingClient.getBlock()])
-    async function readPrincipals(onBase: boolean) {
-        const chain = onBase ? base : optimism
-        const client = onBase ? baseStakingClient : opStakeClient
-        const blockNumber = onBase ? baseBlock.number : opBlock.number
-        const stake = { abi: rewardStakeAbi, address: onBase ? pool.manager : kiteConfig.addresses.manager }
+export type RewardLpPool = 'haiAero' | 'haiBold'
+
+export async function readLpRewardWeights(rewardPool: RewardLpPool, account: Address) {
+    // A wallet with zero KITE can still hold LP. Include it so its balance is
+    // checked at the same block as the normalized pool weight.
+    const wallets = Array.from(new Set([...(await kiteOwnerCandidates()), getAddress(account)]))
+    const onBase = rewardPool === 'haiAero'
+    const lpClient = onBase ? baseStakingClient : opStakeClient
+    const opBlock = await opStakeClient.getBlock()
+    const lpBlock = onBase ? await baseStakingClient.getBlock() : opBlock
+    async function readPrincipals(asset: 'lp' | 'kite') {
+        const isLp = asset === 'lp'
+        const chain = isLp && onBase ? base : optimism
+        const client = isLp ? lpClient : opStakeClient
+        const blockNumber = isLp ? lpBlock.number : opBlock.number
+        const lpManager = onBase ? pool.manager : haiBoldCurveLpConfig.addresses.manager
+        const stake = { abi: rewardStakeAbi, address: isLp ? lpManager : kiteConfig.addresses.manager }
         const [metadata, active, pending] = await Promise.all([
             client.multicall({
                 blockNumber,
@@ -108,13 +118,13 @@ export async function readAeroLpWeights() {
         if (Number(metadata[1]) !== chain.id) throw new Error('LP reward weights came from a different chain.')
         return { total: metadata[0], users: active.map((value, i) => value + pending[i][0]) }
     }
-    const [kite, lp] = await Promise.all([readPrincipals(false), readPrincipals(true)])
+    const [kite, lp] = await Promise.all([readPrincipals('kite'), readPrincipals('lp')])
     const principals = wallets.map((_, i) => ({ lp: lp.users[i], kite: kite.users[i] }))
     return {
         weightedStake: normalizedLpStake(lp.total, kite.total, principals),
         lpTotal: lp.total,
         kiteTotal: kite.total,
         users: new Map(wallets.map((wallet, i) => [wallet.toLowerCase(), principals[i]])),
-        timestamp: Math.min(Number(baseBlock.timestamp), Number(opBlock.timestamp)),
+        timestamp: Math.min(Number(lpBlock.timestamp), Number(opBlock.timestamp)),
     }
 }

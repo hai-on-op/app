@@ -26,6 +26,18 @@ export const formatCollateralLabel = (collateralName: string) => {
 
 export const capitalizeName = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
 
+export function formatRewardBoost(value: number): string {
+    if (!Number.isFinite(value)) return '—'
+    const rounded = Number(value.toFixed(2))
+    if (value > 1 && value < 2 && (rounded === 1 || rounded === 2)) {
+        const precise = Number(value.toFixed(4))
+        if (precise === 1) return '>1×'
+        if (precise === 2) return '<2×'
+        return `${precise}×`
+    }
+    return `${rounded}×`
+}
+
 export const formatNumber = (value: string, digits = 6, round = false) => {
     if (!value) {
         return '0'

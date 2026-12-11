@@ -20,6 +20,6 @@ describe('haiVELO/VELO staking rewards', () => {
 
         const funded = calculateVelodromeLpStakingApr({ ...position, haiRewardsApr: 0.04 })
         expect(funded.baseApr).toBe(0.04)
-        expect(funded.boost.boostedApr).toBe(0.04)
+        expect(funded.boost).toBeNull()
     })
 })

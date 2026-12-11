@@ -201,71 +201,22 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
     const kiteStakingUserPosition = kiteStakingUserQuantity * kitePrice
 
     // === HAI-BOLD LP Staking Strategy ===
-    const haiBoldLpService = useMemo(
-        () =>
-            buildStakingService(
-                haiBoldCurveLpConfig.addresses.manager as `0x${string}`,
-                undefined,
-                haiBoldCurveLpConfig.decimals
-            ),
-        []
-    )
-
-    const { data: haiBoldLpAccount } = useStakeAccount(
-        address as `0x${string}`,
-        haiBoldCurveLpConfig.namespace,
-        haiBoldLpService
-    )
-    const { data: haiBoldLpStats } = useStakeStats(haiBoldCurveLpConfig.namespace, haiBoldLpService)
     const haiBoldLpAprData = useLpStakingApr(haiBoldCurveLpConfig)
-    const {
-        // tvlUsd: haiBoldLpPoolTvlUsd,
-        lpPriceUsd: haiBoldLpPriceUsd,
-        loading: haiBoldLpTvlLoading,
-    } = useLpTvl(haiBoldCurveLpConfig)
-
-    // Calculate user's LP staked value in USD
-    const haiBoldLpUserStaked = Number(haiBoldLpAccount?.stakedBalance || 0)
-    const haiBoldLpTotalStaked = Number(haiBoldLpStats?.totalStaked || 0)
-    // Use LP token price from Curve API to calculate staked values
-    const haiBoldLpUserPositionUsd = haiBoldLpUserStaked * (haiBoldLpPriceUsd || 0)
-    // Campaign TVL = total staked LP tokens * LP token price
-    const haiBoldLpStakedTvlUsd = haiBoldLpTotalStaked * (haiBoldLpPriceUsd || 0)
-
-    // Calculate boost for HAI-BOLD LP staking
-    const userKiteStaked = Number(kiteStakingAccount?.stakedBalance || 0)
-    const haiBoldLpBoostResult = useMemo(() => {
-        if (haiBoldLpUserStaked <= 0 || haiBoldLpTotalStaked <= 0) {
-            return { lpBoost: 1, kiteRatio: 0 }
-        }
-        return calculateLPBoost({
-            userStakingAmount: userKiteStaked,
-            totalStakingAmount: totalStakedAmount,
-            userLPPosition: haiBoldLpUserStaked,
-            totalPoolLiquidity: haiBoldLpTotalStaked,
-        })
-    }, [userKiteStaked, totalStakedAmount, haiBoldLpUserStaked, haiBoldLpTotalStaked])
-
+    const bold = haiBoldLpAprData.curve?.result
     const haiBoldLpBoostApr = useMemo(() => {
-        // Get individual APR components
-        const underlyingApr = haiBoldLpAprData.underlyingApr * 100 // Convert to percentage
-        const incentivesApr = haiBoldLpAprData.incentivesApr * 100 // Convert to percentage
-        const baseApr = haiBoldLpAprData.netApr * 100 // Total base APR
-        const myBoost = haiBoldLpBoostResult.lpBoost ?? 1
-
-        // Only apply boost to KITE incentives, not underlying APY
-        const boostedIncentivesApr = incentivesApr * myBoost
-        const myBoostedAPR = underlyingApr + boostedIncentivesApr
-
+        if (!bold?.boost) return undefined
         return {
-            baseAPR: baseApr,
-            myBoost,
-            myBoostedAPR,
-            myValueParticipating: haiBoldLpUserPositionUsd,
-            totalBoostedValueParticipating: haiBoldLpStakedTvlUsd,
+            baseAPR: bold.boost.baseApr * 100,
+            myBoost: bold.boost.myBoost,
+            myBoostedAPR: bold.boost.boostedApr * 100,
+            myValueParticipating: bold.userPosition,
+            myBoostedValueParticipating: bold.boost.myBoostedValueParticipating,
+            myBoostedShare: bold.boost.myBoostedShare,
+            totalBoostedValueParticipating: bold.boost.totalBoostedValueParticipating,
         }
-    }, [haiBoldLpAprData, haiBoldLpBoostResult.lpBoost, haiBoldLpUserPositionUsd, haiBoldLpStakedTvlUsd])
+    }, [bold])
 
+    const userKiteStaked = Number(kiteStakingAccount?.stakedBalance || 0)
     // Calculate boost for haiVELO/VELO LP staking
     const haiVeloVeloLpBoostResult = useMemo(() => {
         if (haiVeloVeloLpUserStaked <= 0 || haiVeloVeloLpTotalStaked <= 0) {
@@ -373,11 +324,11 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
                 apr: stakingApr?.value / 10000,
             },
             haiBoldLp: {
-                tvl: haiBoldLpStakedTvlUsd,
-                userPosition: haiBoldLpUserPositionUsd,
-                apr: haiBoldLpAprData.netApr,
+                tvl: bold?.tvl ?? 0,
+                userPosition: bold?.userPosition ?? 0,
+                apr: bold?.poolApr ?? 0,
                 boostApr: haiBoldLpBoostApr,
-                loading: haiBoldLpAprData.loading || haiBoldLpTvlLoading,
+                loading: haiBoldLpAprData.loading,
             },
             haiVeloVeloLp: {
                 tvl: haiVeloVeloLpStakedTvlUsd,
@@ -402,12 +353,9 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
             kiteStakingTvl,
             kiteStakingUserPosition,
             stakingApr,
-            haiBoldLpStakedTvlUsd,
-            haiBoldLpUserPositionUsd,
-            haiBoldLpAprData.netApr,
+            bold,
             haiBoldLpAprData.loading,
             haiBoldLpBoostApr,
-            haiBoldLpTvlLoading,
             haiVeloVeloLpStakedTvlUsd,
             haiVeloVeloLpUserPositionUsd,
             haiVeloVeloLpAprData.netApr,

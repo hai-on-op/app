@@ -17,11 +17,11 @@ vi.mock('~/apr/AprProvider', () => ({
 }))
 
 describe('StakingExperience labels', () => {
-    it('renders KITE copy', () => {
+    it('renders disconnected KITE staking without a wallet boost', () => {
         renderWithProviders(<StakingExperience config={kiteConfig} />)
         expect(screen.getByText('Manage KITE Staking')).toBeTruthy()
         expect(screen.getByText('My stKITE Share')).toBeTruthy()
-        expect(screen.getByText('My Boost:')).toBeTruthy()
+        expect(screen.queryByText('My Boost:')).toBeNull()
     })
 
     it('renders LP copy and hides boost surfaces', () => {
@@ -30,10 +30,10 @@ describe('StakingExperience labels', () => {
         expect(screen.queryByText('My Net Boost:')).not.toBeTruthy()
     })
 
-    it('renders haiVELOVELO LP copy and shows boost surfaces', () => {
+    it('renders the retired haiVELO/VELO staking pool without a wallet boost', () => {
         renderWithProviders(<StakingExperience config={haiVeloVeloLpConfig} />)
         expect(screen.getByText('Manage haiVELO/VELO LP Staking')).toBeTruthy()
-        expect(screen.getByText('My Boost:')).toBeTruthy()
+        expect(screen.queryByText('My Boost:')).toBeNull()
     })
 })
 

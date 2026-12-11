@@ -18,6 +18,7 @@ export interface BorrowerSnapshot {
     blockNumber: number
     totalDebt: number
     walletDebts?: Record<string, number>
+    vaultOwners?: Record<string, string> // active managed SAFE ID -> resolved wallet
 }
 
 const chain = createPublicClient({ chain: optimism, transport: http(VITE_MAINNET_PUBLIC_RPC) })
@@ -113,7 +114,7 @@ async function resolveOwners(owners: Address[], blockNumber: bigint) {
 }
 
 async function readWalletDebts(blockNumber: bigint, blockHash: string, total: bigint, rate: bigint) {
-    if (!total) return {}
+    if (!total) return { walletDebts: {}, vaultOwners: {} }
     const { data: head } = await client.query<Pick<BorrowerPage, '_meta'>>({
         query: indexHeadQuery,
         fetchPolicy: 'no-cache',
@@ -130,6 +131,7 @@ async function readWalletDebts(blockNumber: bigint, blockHash: string, total: bi
     const engine = { address: getAddress(addresses.GEB_SAFE_ENGINE), abi }
     const manager = { address: getAddress(addresses.SAFE_MANAGER), abi }
     const debts = new Map<Address, bigint>()
+    const vaultOwners: Record<string, string> = {}
     const seen = new Set<Address>()
     let indexed = BigInt(0)
     let after = ''
@@ -183,17 +185,19 @@ async function readWalletDebts(blockNumber: bigint, blockHash: string, total: bi
         )
         const owners = active.map(({ handler }) => managedOwners.get(handler) ?? handler)
         const resolved = await resolveOwners(owners, blockNumber)
-        active.forEach(({ debt }, i) => {
+        active.forEach(({ safeId, debt }, i) => {
             indexed += debt
             const wallet = resolved.get(owners[i])!
+            if (safeId != null) vaultOwners[safeId] = wallet.toLowerCase()
             debts.set(wallet, (debts.get(wallet) ?? BigInt(0)) + debt)
         })
     }
     if (indexed !== total) throw new Error('Incomplete haiAERO v2 principal')
     // The current distributor exclusion list is empty.
-    return Object.fromEntries(
+    const walletDebts = Object.fromEntries(
         Array.from(debts, ([wallet, principal]) => [wallet.toLowerCase(), Number(formatUnits(principal * rate, 45))])
     )
+    return { walletDebts, vaultOwners }
 }
 
 export async function readHaiAeroBorrowers(): Promise<BorrowerSnapshot> {
@@ -209,8 +213,8 @@ export async function readHaiAeroBorrowers(): Promise<BorrowerSnapshot> {
     })
     if (!rate) throw new Error('Missing haiAERO v2 debt rate')
     // Even if the index hasn't seen a newly opened vault, the SAFE engine already knows the total.
-    const walletDebts = await readWalletDebts(block.number, block.hash, total, rate).catch(() => undefined)
+    const owners = await readWalletDebts(block.number, block.hash, total, rate).catch(() => undefined)
     const canonical = await chain.getBlock({ blockNumber: block.number })
     if (canonical.hash !== block.hash) throw new Error('Optimism block changed while reading haiAERO v2 positions')
-    return { blockNumber: Number(block.number), totalDebt: Number(formatUnits(total * rate, 45)), walletDebts }
+    return { blockNumber: Number(block.number), totalDebt: Number(formatUnits(total * rate, 45)), ...owners }
 }

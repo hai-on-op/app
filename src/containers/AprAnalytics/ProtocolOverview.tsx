@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { StrategyAprResult } from '~/apr/types'
-import { formatUsd, formatApr, formatNumber } from './utils'
+import { formatUsd, formatApr, estimateDailyRewardsUsd } from './utils'
 
 import { Stats, Stat } from '~/components/Stats'
 import { Section, SectionHeader } from './shared'
@@ -14,15 +14,13 @@ export function ProtocolOverview({ strategies }: Props) {
         const totalTvl = strategies.reduce((acc, s) => acc + s.tvl, 0)
         const totalUserPosition = strategies.reduce((acc, s) => acc + s.userPosition, 0)
         const boostEligible = strategies.filter((s) => s.boost !== null)
-        const totalBoostedValue = boostEligible.reduce(
-            (acc, s) => acc + (s.boost?.totalBoostedValueParticipating || 0),
-            0
-        )
-        const totalDailyRewards = strategies.reduce((acc, s) => acc + (s.baseApr * s.tvl) / 365, 0)
+        const totalBoostedValue = boostEligible.reduce((acc, s) => acc + (s.boost?.myBoostedValueParticipating || 0), 0)
+        const totalDailyRewards = strategies.reduce((acc, s) => acc + estimateDailyRewardsUsd(s), 0)
         const strategyCount = strategies.length
 
         // Weighted average APR by TVL
-        const weightedApr = totalTvl > 0 ? strategies.reduce((acc, s) => acc + s.effectiveApr * s.tvl, 0) / totalTvl : 0
+        const pricedTvl = strategies.reduce((acc, s) => acc + (s.aprUnavailable ? 0 : s.tvl), 0)
+        const weightedApr = pricedTvl > 0 ? (365 * totalDailyRewards) / pricedTvl : undefined
 
         return { totalTvl, totalUserPosition, totalBoostedValue, totalDailyRewards, strategyCount, weightedApr }
     }, [strategies])
@@ -45,14 +43,14 @@ export function ProtocolOverview({ strategies }: Props) {
                 />
                 <Stat
                     stat={{
-                        header: formatApr(totals.weightedApr),
-                        label: 'Avg Weighted APR',
+                        header: totals.weightedApr === undefined ? '—' : formatApr(totals.weightedApr),
+                        label: 'TVP-weighted pool APR',
                     }}
                 />
                 <Stat
                     stat={{
                         header: formatUsd(totals.totalBoostedValue),
-                        label: 'Total Boosted Value',
+                        label: 'My reward-weighted position',
                     }}
                 />
                 <Stat

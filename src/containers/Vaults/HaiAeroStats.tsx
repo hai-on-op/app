@@ -34,11 +34,11 @@ export function HaiAeroStats() {
     }, [graphSummary])
 
     const { getStrategy } = useApr()
-    const haiAeroBaseApr = getStrategy('haiaero-deposit')?.boost?.baseApr || 0
-
-    const aprFormatted = useMemo(() => {
-        return formatNumberWithStyle(haiAeroBaseApr * 100, { style: 'percent', suffixed: true, maxDecimals: 2 })
-    }, [haiAeroBaseApr])
+    const deposit = getStrategy('haiaero-deposit')
+    const aprFormatted =
+        !deposit || deposit.aprUnavailable
+            ? '—'
+            : formatNumberWithStyle(deposit.baseApr, { style: 'percent', maxDecimals: 2 })
 
     const myRewardsHeader = useMemo(() => {
         return loading

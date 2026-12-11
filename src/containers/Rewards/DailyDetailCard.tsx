@@ -6,6 +6,7 @@ import {
     getBoostColor,
     getTokenColor,
     calcUserShare,
+    getReportedBoosts,
     calcMaxBoostPotential,
     getStrategyPoolTotal,
     getStrategyLabel,
@@ -20,14 +21,15 @@ import { Caret } from '~/components/Icons/Caret'
 type Props = {
     dayReport: DailyReport
     userData: DailyUserData
+    partial: boolean
     expanded: boolean
     onToggle: () => void
 }
 
-export function DailyDetailCard({ dayReport, userData, expanded, onToggle }: Props) {
+export function DailyDetailCard({ dayReport, userData, partial, expanded, onToggle }: Props) {
     const tokens = Object.keys(dayReport.totalRewardByToken)
     const strategies = Object.entries(userData.dailyStrategyEarned)
-    const boostEntries = Object.entries(userData.boosts).filter(([, v]) => v > 0)
+    const boostEntries = Object.entries(getReportedBoosts(userData)).filter(([, v]) => v > 0)
     const hasEarnings = Object.values(userData.dailyEarned).some((v) => v > 0)
 
     return (
@@ -36,7 +38,7 @@ export function DailyDetailCard({ dayReport, userData, expanded, onToggle }: Pro
             <SummaryRow onClick={onToggle}>
                 <Flex $gap={12} $align="center">
                     <Text $fontWeight={700} $fontSize="1rem">
-                        {dayReport.date}
+                        {partial ? `Partial day ending ${dayReport.date} UTC` : dayReport.date}
                     </Text>
                     {hasEarnings && (
                         <Flex $gap={8} $align="center">
@@ -56,7 +58,7 @@ export function DailyDetailCard({ dayReport, userData, expanded, onToggle }: Pro
                     )}
                 </Flex>
                 <Flex $gap={8} $align="center">
-                    {userData.hasBoostedPosition && <BoostedBadge>BOOSTED</BoostedBadge>}
+                    {boostEntries.some(([, boost]) => boost > 1) && <BoostedBadge>BOOSTED</BoostedBadge>}
                     <CaretWrapper $expanded={expanded}>
                         <Caret direction="down" />
                     </CaretWrapper>
@@ -108,9 +110,12 @@ export function DailyDetailCard({ dayReport, userData, expanded, onToggle }: Pro
                                                     <>
                                                         {`, your avg ${posLabel}${delayedText} of `}
                                                         {formatRewardAmount(pos.avgPosition)}
-                                                        {` (${formatShare(share)} of pool`}
-                                                        {pos.endOfDayBoost > 1 &&
-                                                            `, ${formatBoost(pos.endOfDayBoost)} boost`}
+                                                        {` (${formatShare(share)} of daily rewards`}
+                                                        {pos.endOfDayWeight > 0 &&
+                                                            pos.endOfDayBoost > 1 &&
+                                                            `, ${formatBoost(pos.endOfDayBoost)} ${
+                                                                partial ? 'latest reported boost' : 'closing boost'
+                                                            }`}
                                                         {') earned you'}
                                                     </>
                                                 ) : (
@@ -119,28 +124,6 @@ export function DailyDetailCard({ dayReport, userData, expanded, onToggle }: Pro
                                             </span>
                                             <NarrativeValue>
                                                 {formatRewardAmount(earned)} {token}
-                                            </NarrativeValue>
-                                        </NarrativeLine>
-                                    )
-                                })
-                            )}
-
-                            {/* Max boost potential lines */}
-                            {strategies.map(([strategy, tokenMap]) =>
-                                Object.entries(tokenMap).map(([token, earned]) => {
-                                    const pos = userData.strategyPositions?.[strategy]?.[token]
-                                    if (!pos || pos.endOfDayBoost >= 2.0 || earned === 0) return null
-                                    const poolTotal = getStrategyPoolTotal(dayReport.strategyTotals, strategy, token)
-                                    const result = calcMaxBoostPotential(pos, poolTotal, earned)
-                                    if (!result || result.extraEarned < 0.0001) return null
-                                    return (
-                                        <NarrativeLine key={`max-${strategy}-${token}`}>
-                                            <span style={{ color: '#10b981' }}>
-                                                At max boost (2.0x) in {getStrategyLabel(strategy)}
-                                            </span>
-                                            <NarrativeValue style={{ color: '#10b981' }}>
-                                                +{formatRewardAmount(result.extraEarned)} {token} (+
-                                                {(result.pctIncrease * 100).toFixed(1)}%)
                                             </NarrativeValue>
                                         </NarrativeLine>
                                     )
@@ -188,7 +171,7 @@ export function DailyDetailCard({ dayReport, userData, expanded, onToggle }: Pro
                                 const poolTotal = getStrategyPoolTotal(dayReport.strategyTotals, strategy, token)
                                 const share = calcUserShare(earned, poolTotal)
                                 const maxBoost =
-                                    pos && pos.endOfDayBoost < 2.0
+                                    strategy !== 'minter' && strategy !== 'lpStaking' && pos && pos.endOfDayBoost < 2.0
                                         ? calcMaxBoostPotential(pos, poolTotal, earned)
                                         : null
 
@@ -203,7 +186,7 @@ export function DailyDetailCard({ dayReport, userData, expanded, onToggle }: Pro
                                                     Pool: {formatRewardAmount(poolTotal)} | Earned:{' '}
                                                     {formatRewardAmount(earned)} [{formatShare(share)}]
                                                 </Text>
-                                                {pos && pos.endOfDayBoost > 1 && (
+                                                {pos && pos.endOfDayWeight > 0 && pos.endOfDayBoost > 1 && (
                                                     <BoostPill $color={getBoostColor(pos.endOfDayBoost)}>
                                                         {formatBoost(pos.endOfDayBoost)}
                                                     </BoostPill>
@@ -216,58 +199,42 @@ export function DailyDetailCard({ dayReport, userData, expanded, onToggle }: Pro
                                             pos.avgPosition > 0 &&
                                             (() => {
                                                 const posLabel = getPositionLabel(strategy)
-                                                const totalLabel = `Total ${posLabel}`
-                                                const yourLabel = `Your avg ${posLabel}`
-                                                // Unboosted: raw position values
-                                                const unboostedTotal = pos.avgTotalPosition
-                                                const unboostedUser = pos.avgPosition
-                                                const unboostedShare =
-                                                    unboostedTotal > 0 ? unboostedUser / unboostedTotal : 0
-                                                // Boosted: position * boost
-                                                const boost = pos.endOfDayBoost || 1
-                                                const boostedUser = pos.avgPosition * boost
-                                                // Total boosted = scale total by (avgTotalWeight / avgTotalUnboostedWeight)
-                                                const boostRatio =
-                                                    pos.avgTotalUnboostedWeight > 0
-                                                        ? pos.avgTotalWeight / pos.avgTotalUnboostedWeight
-                                                        : 1
-                                                const boostedTotal = pos.avgTotalPosition * boostRatio
-                                                const boostedShare =
-                                                    pos.avgTotalWeight > 0 ? pos.avgWeight / pos.avgTotalWeight : 0
+                                                const positionShare = calcUserShare(
+                                                    pos.avgPosition,
+                                                    pos.avgTotalPosition
+                                                )
                                                 return (
                                                     <MiniTable>
                                                         <thead>
                                                             <tr>
                                                                 <MiniTh></MiniTh>
-                                                                <MiniTh $align="right">{totalLabel}</MiniTh>
-                                                                <MiniTh $align="right">{yourLabel}</MiniTh>
+                                                                <MiniTh $align="right">Pool</MiniTh>
+                                                                <MiniTh $align="right">Your wallet</MiniTh>
                                                                 <MiniTh $align="right">Your Share</MiniTh>
                                                             </tr>
                                                         </thead>
                                                         <tbody>
                                                             <tr>
-                                                                <MiniTd>Unboosted</MiniTd>
+                                                                <MiniTd>Average {posLabel}</MiniTd>
                                                                 <MiniTd $align="right">
-                                                                    {formatRewardAmount(unboostedTotal)}
+                                                                    {formatRewardAmount(pos.avgTotalPosition)}
                                                                 </MiniTd>
                                                                 <MiniTd $align="right">
-                                                                    {formatRewardAmount(unboostedUser)}
+                                                                    {formatRewardAmount(pos.avgPosition)}
                                                                 </MiniTd>
                                                                 <MiniTd $align="right">
-                                                                    {formatShare(unboostedShare)}
+                                                                    {formatShare(positionShare)}
                                                                 </MiniTd>
                                                             </tr>
                                                             <tr>
-                                                                <MiniTd>Boosted</MiniTd>
+                                                                <MiniTd>Distributed {token}</MiniTd>
                                                                 <MiniTd $align="right">
-                                                                    {formatRewardAmount(boostedTotal)}
+                                                                    {formatRewardAmount(poolTotal)}
                                                                 </MiniTd>
                                                                 <MiniTd $align="right">
-                                                                    {formatRewardAmount(boostedUser)}
+                                                                    {formatRewardAmount(earned)}
                                                                 </MiniTd>
-                                                                <MiniTd $align="right">
-                                                                    {formatShare(boostedShare)}
-                                                                </MiniTd>
+                                                                <MiniTd $align="right">{formatShare(share)}</MiniTd>
                                                             </tr>
                                                         </tbody>
                                                     </MiniTable>
@@ -282,13 +249,13 @@ export function DailyDetailCard({ dayReport, userData, expanded, onToggle }: Pro
 
                                         {maxBoost && maxBoost.extraEarned >= 0.0001 && (
                                             <Text $fontSize="0.85rem" $color="#10b981">
-                                                At max boost (2.0x): +{formatRewardAmount(maxBoost.extraEarned)} {token}{' '}
-                                                (+
+                                                Estimated at 2× using average daily weights: +
+                                                {formatRewardAmount(maxBoost.extraEarned)} {token} (+
                                                 {(maxBoost.pctIncrease * 100).toFixed(1)}% more) ={' '}
                                                 {formatRewardAmount(maxBoost.maxEarned)} total
                                             </Text>
                                         )}
-                                        {pos && pos.endOfDayBoost >= 2.0 && (
+                                        {pos && pos.endOfDayWeight > 0 && pos.endOfDayBoost >= 2.0 && (
                                             <Text $fontSize="0.85rem" $color="#10b981" $fontWeight={700}>
                                                 Already at max boost
                                             </Text>
@@ -301,6 +268,9 @@ export function DailyDetailCard({ dayReport, userData, expanded, onToggle }: Pro
                     {/* Footer: boost pills + KITE info */}
                     <CardFooter>
                         <Flex $gap={6} $flexWrap $align="center">
+                            {boostEntries.length > 0 && (
+                                <Text $fontSize="0.8rem">{partial ? 'Latest reported boost' : 'Closing boost'}</Text>
+                            )}
                             {boostEntries.map(([key, value]) => (
                                 <BoostPill key={key} $color={getBoostColor(value)}>
                                     {BOOST_KEY_LABELS[key] || key}: {formatBoost(value)}

@@ -81,10 +81,11 @@ async function readPosition(account: Address = zeroAddress) {
     }
 }
 
-export function useHaiAeroLpPosition(address?: Address) {
+export function useHaiAeroLpPosition(address?: Address, enabled = true) {
     return useQuery({
         queryKey: ['stake', pool.chainId, pool.manager, address],
         queryFn: () => readPosition(address),
+        enabled,
         refetchInterval: 15000,
         staleTime: 10000,
     })

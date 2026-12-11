@@ -215,9 +215,9 @@ function StakeForm({ address }: { address?: `0x${string}` }) {
                             {data && (
                                 <Text $fontSize="0.85em">
                                     {pending && !data.staked.isZero()
-                                        ? `Adding LP restarts the ${formatTimeFromSeconds(
+                                        ? `If you add more LP to this withdrawal, the full pending amount unlocks ${formatTimeFromSeconds(
                                               data.cooldown
-                                          )} cooldown for the full pending withdrawal.`
+                                          )} later.`
                                         : `You can withdraw LP tokens ${formatTimeFromSeconds(
                                               data.cooldown
                                           )} after starting a withdrawal.`}

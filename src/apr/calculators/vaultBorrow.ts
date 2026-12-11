@@ -19,6 +19,8 @@ interface VaultBorrowInput {
 
 interface VaultBorrowResult {
     baseApr: number // decimal
+    poolApr?: number
+    walletBoost?: number
     components: AprComponent[]
     boost: BoostData | null
     tvl: number
@@ -29,7 +31,31 @@ interface VaultBorrowResult {
 
 export function getBorrowPoolApr(dailyKite: number, kiteUsd: number, debt: number, haiUsd: number): number | undefined {
     if (![dailyKite, kiteUsd, debt, haiUsd].every((n) => Number.isFinite(n) && n > 0)) return undefined
-    return (dailyKite * kiteUsd * 365) / (debt * haiUsd)
+    const apr = (dailyKite * kiteUsd * 365) / (debt * haiUsd)
+    return Number.isFinite(apr) && apr > 0 ? apr : undefined
+}
+
+/** The minter distributor weights a borrower's debt by one plus their share of this collateral's debt. */
+export function getHaiAeroBorrowWeights(
+    snapshot: BorrowerSnapshot | undefined,
+    walletAddress?: string,
+    walletDebt?: number
+) {
+    if (!snapshot?.walletDebts || !Number.isFinite(snapshot.totalDebt) || snapshot.totalDebt <= 0) return undefined
+    const { totalDebt, walletDebts } = snapshot
+    const debts = Object.values(walletDebts)
+    if (debts.some((debt) => !Number.isFinite(debt) || debt <= 0)) return undefined
+    const sum = debts.reduce((total, debt) => total + debt, 0)
+    // The reader reconciles principal and ownership on chain. Allow number conversion rounding only.
+    const close = (a: number, b: number) =>
+        Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-10 * Math.max(a, b)
+    if (!close(sum, totalDebt)) return undefined
+    const weightedDebt = debts.reduce((total, debt) => total + debt * (1 + debt / totalDebt), 0)
+    if (!Number.isFinite(weightedDebt) || weightedDebt <= 0) return undefined
+    const debt = walletAddress ? walletDebts[walletAddress.toLowerCase()] : undefined
+    if (!debt || (walletDebt !== undefined && !close(debt, walletDebt))) return { weightedDebt }
+    const boost = 1 + debt / totalDebt
+    return { weightedDebt, owner: { debt, boost, rewardShare: (debt * boost) / weightedDebt } }
 }
 
 /** Annualized snapshot estimate for the fixed KITE budget shared by v2 borrowers. */
@@ -41,39 +67,23 @@ export function getHaiAeroBorrowApr(
     walletAddress?: string,
     walletDebt?: number
 ): { baseApr: number; boost: BoostData | null } | undefined {
-    if (
-        !snapshot?.walletDebts ||
-        ![snapshot.totalDebt, dailyKite, kiteUsd, haiUsd].every((value) => Number.isFinite(value) && value > 0)
-    )
-        return undefined
-    const { totalDebt, walletDebts } = snapshot
-    const debts = Object.values(walletDebts)
-    if (debts.some((debt) => !Number.isFinite(debt) || debt <= 0)) return undefined
-    const sum = debts.reduce((total, debt) => total + debt, 0)
-    // Principal and ownership have already been reconciled exactly on chain.
-    // Allow only number conversion and summation rounding in this display layer.
-    const close = (a: number, b: number) =>
-        Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-10 * Math.max(a, b)
-    if (!close(sum, totalDebt)) return undefined
-    const weight = (debt: number) => debt * (1 + debt / totalDebt)
-    const weightedValue = debts.reduce((total, debt) => total + weight(debt), 0) * haiUsd
-    const baseApr = (dailyKite * 365 * kiteUsd) / weightedValue
-    if (!Number.isFinite(baseApr) || !Number.isFinite(weightedValue)) return undefined
-    const debt = walletAddress ? walletDebts[walletAddress.toLowerCase()] : undefined
-    if (!debt || (walletDebt !== undefined && !close(debt, walletDebt))) return { baseApr, boost: null }
-    const myBoost = 1 + debt / totalDebt
+    const weights = getHaiAeroBorrowWeights(snapshot, walletAddress, walletDebt)
+    if (!weights) return undefined
+    const baseApr = getBorrowPoolApr(dailyKite, kiteUsd, weights.weightedDebt, haiUsd)
+    if (baseApr === undefined) return undefined
+    if (!weights.owner) return { baseApr, boost: null }
+    const { debt, boost, rewardShare } = weights.owner
     const myValueParticipating = debt * haiUsd
-    const myBoostedValueParticipating = myValueParticipating * myBoost
     return {
         baseApr,
         boost: {
             baseApr,
-            boostedApr: baseApr * myBoost,
-            myBoost,
-            totalBoostedValueParticipating: weightedValue,
+            boostedApr: baseApr * boost,
+            myBoost: boost,
+            totalBoostedValueParticipating: weights.weightedDebt * haiUsd,
             myValueParticipating,
-            myBoostedValueParticipating,
-            myBoostedShare: myBoostedValueParticipating / weightedValue,
+            myBoostedValueParticipating: myValueParticipating * boost,
+            myBoostedShare: rewardShare,
         },
     }
 }
@@ -115,9 +125,16 @@ export function calculateVaultBorrowApr(input: VaultBorrowInput): VaultBorrowRes
                 ? snapshot.walletDebts[userAddress.toLowerCase()] ?? 0
                 : userPositionDebt * accruedRate
         const estimate = getHaiAeroBorrowApr(snapshot, dailyKiteReward, kitePrice, haiPrice, userAddress)
-        const baseApr = estimate?.baseApr ?? getBorrowPoolApr(dailyKiteReward, kitePrice, totalDebt, haiPrice) ?? 0
+        const poolApr = getBorrowPoolApr(dailyKiteReward, kitePrice, totalDebt, haiPrice)
+        const baseApr = estimate?.baseApr ?? poolApr ?? 0
         return {
             baseApr,
+            poolApr,
+            walletBoost:
+                estimate?.boost?.myBoost ??
+                (dailyKiteReward > 0 && walletDebt > 0
+                    ? getHaiAeroBorrowWeights(snapshot, userAddress)?.owner?.boost
+                    : undefined),
             components: [
                 {
                     source: 'kite-incentives',

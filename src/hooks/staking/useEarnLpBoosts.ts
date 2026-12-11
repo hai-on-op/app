@@ -1,5 +1,6 @@
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { formatEther, type Address } from 'viem'
+import { formatEther, zeroAddress, type Address } from 'viem'
 import { optimism } from 'viem/chains'
 
 import { calculateLPBoost } from '~/services/boostService'
@@ -7,7 +8,7 @@ import { haiBoldCurveLpConfig } from '~/staking/configs/haiBoldCurveLp'
 import { kiteConfig } from '~/staking/configs/kite'
 import { useHaiAeroLpPosition } from './useHaiAeroLpPosition'
 
-import { opStakeClient as op, rewardStakeAbi as abi, readAeroLpWeights } from './haiAeroLpWeights'
+import { opStakeClient as op, rewardStakeAbi as abi, readLpRewardWeights, type RewardLpPool } from './haiAeroLpWeights'
 import { readAeroLpMarket, readBaseAeroUsd, estimateAeroLpReturns } from './haiAeroLpValuation'
 
 const fresh = (timestamp: number, maxAge = 90) => Math.abs(Date.now() / 1000 - timestamp) <= maxAge
@@ -18,12 +19,11 @@ type StakeSnapshot = {
     rewardStake: { user: bigint; total: bigint }
 }
 
-function useOpRewardStake(account: Address | undefined, manager: Address) {
+function useOpRewardStake(account: Address, manager: Address, enabled: boolean) {
     const query = useQuery({
         queryKey: ['stake', optimism.id, manager, 'reward-principal', account?.toLowerCase()],
-        enabled: !!account,
+        enabled,
         queryFn: async (): Promise<StakeSnapshot> => {
-            if (!account) throw new Error('A wallet address is required.')
             const stake = { address: manager, abi }
             const chain = { address: optimism.contracts.multicall3.address, abi }
             const [active, [pending], total, timestamp, chainId] = await op.multicall({
@@ -43,7 +43,7 @@ function useOpRewardStake(account: Address | undefined, manager: Address) {
         refetchInterval: 15_000,
         staleTime: 10_000,
     })
-    return query.isSuccess ? query.data : undefined
+    return query.isSuccess && fresh(query.data.timestamp) ? query.data : undefined
 }
 
 export function estimatedLpBoost(account: Address | undefined, lp?: StakeSnapshot, kite?: StakeSnapshot) {
@@ -63,16 +63,74 @@ export function estimatedLpBoost(account: Address | undefined, lp?: StakeSnapsho
     }).lpBoost
 }
 
-export function useEarnLpBoosts(account?: Address, rates: { kitePriceUsd?: number; dailyKite?: number } = {}) {
-    const kite = useOpRewardStake(account, kiteConfig.addresses.manager)
-    const bold = useOpRewardStake(account, haiBoldCurveLpConfig.addresses.manager)
-    const position = useHaiAeroLpPosition(account)
-    const aero = position.isSuccess && fresh(position.data.timestamp) ? position.data : undefined
-    const principal = aero?.rewardStake
-    const boost = estimatedLpBoost(account, aero, kite)
-    const mine = account && aero?.account.toLowerCase() === account.toLowerCase() ? principal?.user : undefined
+export function useLpRewardWeight(
+    account: Address | undefined,
+    rewardPool: RewardLpPool,
+    enabled = true,
+    includeWeights = true
+) {
+    const isAero = rewardPool === 'haiAero'
+    const address = account ?? zeroAddress
+    const kite = useOpRewardStake(address, kiteConfig.addresses.manager, enabled && !!account)
+    const bold = useOpRewardStake(address, haiBoldCurveLpConfig.addresses.manager, enabled && !isAero)
+    const base = useHaiAeroLpPosition(account, enabled && isAero)
+    const lp = isAero ? (base.isSuccess && fresh(base.data.timestamp) ? base.data : undefined) : bold
+    const principal = enabled ? lp?.rewardStake : undefined
+    const boost = enabled ? estimatedLpBoost(account, lp, kite) : undefined
+    const mine = account && lp?.account.toLowerCase() === account.toLowerCase() ? principal?.user : undefined
     const soleStaker = !!mine && mine === principal?.total
-    const priced = !!principal?.total
+    const weights = useQuery({
+        queryKey: [
+            'lp-reward-weights',
+            rewardPool,
+            account?.toLowerCase(),
+            principal?.total.toString(),
+            kite?.rewardStake.total.toString(),
+        ],
+        queryFn: () => readLpRewardWeights(rewardPool, address),
+        enabled: enabled && includeWeights && !!mine && !soleStaker && boost !== undefined && !!kite?.rewardStake.total,
+        staleTime: 30_000,
+        refetchInterval: 60_000,
+        retry: false,
+    })
+    let weightedStake: number | undefined
+    if (principal && mine && boost !== undefined && (soleStaker || kite?.rewardStake.total === BigInt(0))) {
+        // With one LP owner its multiplier cancels out; without KITE every owner is at 1×.
+        weightedStake = Number(formatEther(principal.total)) * boost
+    } else if (
+        weights.isSuccess &&
+        fresh(weights.data.timestamp) &&
+        principal &&
+        kite &&
+        account &&
+        boost !== undefined
+    ) {
+        const wallet = weights.data.users.get(account.toLowerCase())
+        if (
+            wallet &&
+            weights.data.lpTotal === principal.total &&
+            weights.data.kiteTotal === kite.rewardStake.total &&
+            wallet.kite === kite.rewardStake.user &&
+            wallet.lp === mine
+        ) {
+            weightedStake = weights.data.weightedStake
+        }
+    }
+    return {
+        boost,
+        weightedStake,
+        total: principal?.total,
+        user: mine,
+        kiteUser: enabled && account ? kite?.rewardStake.user : undefined,
+        kiteTotal: enabled && account ? kite?.rewardStake.total : undefined,
+    }
+}
+
+type RewardRates = { kitePriceUsd?: number; dailyKite?: number }
+
+export function useAeroLpRewardInputs(account: Address | undefined, rates: RewardRates, enabled = true) {
+    const aero = useLpRewardWeight(account, 'haiAero', enabled, !!rates.dailyKite)
+    const priced = !!aero.total
     const market = useQuery({
         queryKey: ['hai-aero-v2', 'base-lp-market'],
         queryFn: readAeroLpMarket,
@@ -87,49 +145,26 @@ export function useEarnLpBoosts(account?: Address, rates: { kitePriceUsd?: numbe
         staleTime: 120_000,
         refetchInterval: 180_000,
     })
-    const weights = useQuery({
-        queryKey: ['hai-aero-v2', 'lp-reward-weights', principal?.total.toString(), kite?.rewardStake.total.toString()],
-        queryFn: readAeroLpWeights,
-        enabled: !!mine && !soleStaker && boost !== undefined && !!rates.dailyKite,
-        staleTime: 30_000,
-        refetchInterval: 60_000,
-        retry: false,
-    })
     const unitPrice =
         market.isSuccess && fresh(market.data.timestamp) && price.isSuccess && fresh(price.data.timestamp, 60 * 60)
             ? market.data.aeroPerLp * price.data.price
             : undefined
-    let weightedStake: number | undefined
-    if (soleStaker && mine && boost !== undefined) {
-        weightedStake = Number(formatEther(mine)) * boost
-    } else if (
-        weights.isSuccess &&
-        fresh(weights.data.timestamp) &&
-        principal &&
-        kite &&
-        account &&
-        boost !== undefined
-    ) {
-        const wallet = weights.data.users.get(account.toLowerCase())
-        if (
-            weights.data.lpTotal === principal.total &&
-            weights.data.kiteTotal === kite.rewardStake.total &&
-            (wallet?.kite ?? BigInt(0)) === kite.rewardStake.user &&
-            (!wallet || wallet.lp === mine)
-        ) {
-            weightedStake = weights.data.weightedStake
-        }
-    }
-    return {
-        haiBold: estimatedLpBoost(account, bold, kite),
-        haiAero: boost,
-        haiAeroLp: estimateAeroLpReturns({
-            ...rates,
-            total: principal?.total,
-            user: mine,
+    return useMemo(
+        () => ({
+            kitePriceUsd: rates.kitePriceUsd,
+            dailyKite: rates.dailyKite,
+            total: aero.total,
+            user: aero.user,
             unitPrice,
-            weightedStake,
-            boost,
+            weightedStake: aero.weightedStake,
+            boost: aero.boost,
         }),
-    }
+        [rates.kitePriceUsd, rates.dailyKite, aero.total, aero.user, aero.weightedStake, aero.boost, unitPrice]
+    )
+}
+
+export function useEarnLpBoosts(account?: Address, rates: RewardRates = {}) {
+    const aero = useAeroLpRewardInputs(account, rates)
+    const bold = useLpRewardWeight(account, 'haiBold', true, false)
+    return { haiBold: bold.boost, haiAero: aero.boost, haiAeroLp: estimateAeroLpReturns(aero) }
 }

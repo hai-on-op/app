@@ -1,13 +1,15 @@
 import { useState, useEffect } from 'react'
-import type { StrategyAprResult, PositionToken, RewardToken } from '~/apr/types'
+import type { StrategyAprResult } from '~/apr/types'
 import {
     formatApr,
+    unpricedBorrowToken,
     formatUsd,
     formatBoost,
     formatNumber,
     getStrategyLabel,
     getSourceLabel,
     getBoostColor,
+    estimateUserDailyRewardsUsd,
 } from './utils'
 import { Section, SectionHeader, Badge, BoostBar } from './shared'
 
@@ -58,16 +60,17 @@ function buildNarrative(strategy: StrategyAprResult) {
         }
     }
 
-    // -- Per-component APR explanation --
-    // For vault/borrow strategies, APR denominator is raw TVL.
-    // For deposit strategies (haiVELO/haiAERO), APR denominator is boost-weighted total.
+    const debtShareBoost = strategy.id === 'vault-HAIAEROV2'
     const useBoostedDenom =
-        strategy.type !== 'borrow' && boost?.totalBoostedValueParticipating && boost.totalBoostedValueParticipating > 0
-    const aprDenominator = useBoostedDenom ? boost!.totalBoostedValueParticipating : strategy.tvl
+        (strategy.type !== 'borrow' || debtShareBoost) && boost && boost.totalBoostedValueParticipating > 0
+    const aprDenominator = useBoostedDenom ? boost.totalBoostedValueParticipating : strategy.tvl
     for (const comp of strategy.components) {
-        const denomLabel = useBoostedDenom
-            ? `${formatUsd(aprDenominator)} of boost-weighted position value`
-            : `${formatUsd(aprDenominator)} of position value`
+        const denomLabel =
+            !boost && debtShareBoost && comp.boosted
+                ? 'the boost-weighted eligible debt'
+                : useBoostedDenom
+                ? `${formatUsd(aprDenominator)} of boost-weighted position value`
+                : `${formatUsd(aprDenominator)} of position value`
 
         switch (comp.source) {
             case 'redemption-rate':
@@ -83,7 +86,7 @@ function buildNarrative(strategy: StrategyAprResult) {
                 })
                 if (comp.boosted) {
                     lines.push({
-                        text: `This component is boostable — your KITE stake multiplies your share of this`,
+                        text: `Your reward weight applies to this part of the APR`,
                         value: '',
                         color: '#f59e0b',
                     })
@@ -96,7 +99,7 @@ function buildNarrative(strategy: StrategyAprResult) {
                 })
                 if (comp.boosted) {
                     lines.push({
-                        text: `This component is boostable — your KITE stake multiplies your share of this`,
+                        text: `Your reward weight applies to this part of the APR`,
                         value: '',
                         color: '#f59e0b',
                     })
@@ -142,93 +145,34 @@ function buildNarrative(strategy: StrategyAprResult) {
         })
     }
 
-    // -- Boost narrative --
-    if (boost) {
-        if (
-            useBoostedDenom &&
-            boost.totalBoostedValueParticipating > 0 &&
-            boost.totalBoostedValueParticipating !== strategy.tvl
-        ) {
+    if (boost && boost.myValueParticipating > 0) {
+        if (useBoostedDenom) {
             lines.push({
-                text: `Raw TVL is ${formatUsd(
-                    strategy.tvl
-                )}, but APR is calculated against the boost-weighted total of`,
+                text: 'The distributor divides the incentive budget across this much boost-weighted value',
                 value: formatUsd(boost.totalBoostedValueParticipating),
             })
-            lines.push({
-                text: `The base APR (${formatApr(
-                    boost.baseApr
-                )}) is what a 1x boost user earns. Higher boosts multiply your personal APR`,
-                value: '',
-                color: '#f59e0b',
-            })
-        } else if (strategy.type === 'borrow' && boost.totalBoostedValueParticipating > 0) {
-            lines.push({
-                text: `Base APR (${formatApr(boost.baseApr)}) is calculated against ${formatUsd(
-                    strategy.tvl
-                )} raw TVL. Boost multiplies your effective APR`,
-                value: '',
-                color: '#f59e0b',
-            })
         }
-        if (boost.myBoost > 1) {
-            lines.push({
-                text: `Your ${formatBoost(
-                    boost.myBoost
-                )} boost (stKITE share ÷ position share + 1, max 2x) multiplies the base APR, giving you`,
-                value: formatApr(boost.boostedApr),
-                color: getBoostColor(boost.myBoost),
-            })
-        } else if (boost.myValueParticipating > 0) {
-            lines.push({
-                text: `No boost active — stake KITE to earn up to 2x the base APR`,
-                value: '',
-                color: '#f59e0b',
-            })
-        }
-        // Max boost potential
-        if (boost.myBoost > 1 && boost.myBoost < 2) {
-            const boostableApr = strategy.components.filter((c) => c.boosted).reduce((s, c) => s + c.apr, 0)
-            const nonBoostableApr = strategy.baseApr - boostableApr
-            const maxBoostedApr = nonBoostableApr + boostableApr * 2
-            const extraApr = maxBoostedApr - boost.boostedApr
-            if (extraApr > 0.0001) {
-                lines.push({
-                    text: `At max boost (2.0x), your APR would be`,
-                    value: `${formatApr(maxBoostedApr)} (+${formatApr(extraApr)})`,
-                    color: '#10b981',
-                })
-            }
-        }
+        lines.push({
+            text: debtShareBoost
+                ? 'Your borrowing weight is 1 plus your share of eligible haiAERO v2 debt'
+                : 'Your reward weight is 1 plus your share of staked KITE divided by your share of the participating pool, capped at 2×',
+            value: formatBoost(boost.myBoost),
+        })
+        lines.push({
+            text: 'Applying your weight to the boostable rewards gives an estimated APR of',
+            value: formatApr(boost.boostedApr),
+            color: getBoostColor(boost.myBoost),
+        })
     }
 
     // -- Net APR for vault strategies (underlying yield + incentives - stability fee) --
     if (strategy.type === 'borrow' && strategy.netApr !== undefined) {
         const uApr = strategy.underlyingApr || 0
         const sFee = strategy.stabilityFee || 0
-        const incentiveApr = boost?.boostedApr ?? strategy.baseApr
+        const incentiveApr = boost?.boostedApr ?? strategy.poolApr ?? strategy.baseApr
 
-        // Plain-English explanation of the strategy
         lines.push({
-            text: `HOW THIS STRATEGY WORKS:`,
-            value: '',
-            color: '#f59e0b',
-        })
-        lines.push({
-            text: `To participate, you deposit collateral (e.g. ETH) into a vault and mint HAI against it. At 200% collateral ratio, you lock $2 of collateral for every $1 of HAI minted. You then deposit that HAI to earn rewards.`,
-            value: '',
-        })
-        lines.push({
-            text: `WHY NET APR IS LOWER THAN BASE APR:`,
-            value: '',
-            color: '#f59e0b',
-        })
-        lines.push({
-            text: `The base APR (${formatApr(
-                incentiveApr
-            )}) only applies to the HAI you deposit — but your total capital includes the collateral locked in the vault. At 200% CR, only 1/3 of your total capital ($1 HAI out of $3 total) earns that rate. The other $2 (collateral) earns ${
-                uApr > 0 ? formatApr(uApr) : 'no yield'
-            }. A ${formatApr(sFee)} annual stability fee is also deducted.`,
+            text: 'Borrowing incentives accrue on eligible outstanding HAI debt. The net APR estimate below assumes $2 of collateral for every $1 of debt and includes collateral yield and the stability fee.',
             value: '',
         })
 
@@ -261,7 +205,7 @@ function buildNarrative(strategy: StrategyAprResult) {
             })
         }
         lines.push({
-            text: `  Weighted average across $3 total capital:`,
+            text: `  Weighted average across $3 of collateral and debt exposure:`,
             value: '',
         })
         lines.push({
@@ -271,14 +215,10 @@ function buildNarrative(strategy: StrategyAprResult) {
         })
     }
 
-    // -- User estimated earnings --
-    if (strategy.userPosition > 0) {
-        const userApr = strategy.netApr ?? boost?.boostedApr ?? strategy.baseApr
-        const daily = (userApr * strategy.userPosition) / 365
+    const daily = estimateUserDailyRewardsUsd(strategy)
+    if (daily !== undefined) {
         lines.push({
-            text: `With your ${formatUsd(strategy.userPosition)} position at ${formatApr(
-                userApr
-            )} effective APR, you earn approximately`,
+            text: `Estimated daily earnings on your ${formatUsd(strategy.userPosition)} position`,
             value: `${formatUsd(daily)}/day (${formatUsd(daily * 365)}/year)`,
             color: '#22d3ee',
         })
@@ -293,7 +233,7 @@ export function StrategyDetail({ strategies, defaultExpandedId }: Props) {
     useEffect(() => {
         if (defaultExpandedId) setExpandedId(defaultExpandedId)
     }, [defaultExpandedId])
-    const withTvl = strategies.filter((s) => s.tvl > 0)
+    const withTvl = strategies.filter((s) => s.tvl > 0 || (unpricedBorrowToken(s)?.totalAmount ?? 0) > 0)
 
     return (
         <Section>
@@ -301,7 +241,10 @@ export function StrategyDetail({ strategies, defaultExpandedId }: Props) {
             {withTvl.map((strategy) => {
                 const isExpanded = expandedId === strategy.id
                 const boost = strategy.boost
-                const narrative = isExpanded ? buildNarrative(strategy) : []
+                const multiplier = strategy.walletBoost ?? boost?.myBoost
+                const unpriced = unpricedBorrowToken(strategy)
+                const daily = estimateUserDailyRewardsUsd(strategy)
+                const narrative = isExpanded && !strategy.aprUnavailable ? buildNarrative(strategy) : []
 
                 return (
                     <DetailCard key={strategy.id} $borderOpacity={0.2}>
@@ -312,10 +255,8 @@ export function StrategyDetail({ strategies, defaultExpandedId }: Props) {
                                     {getStrategyLabel(strategy.id)}
                                 </Text>
                                 <TypeBadge>{strategy.type}</TypeBadge>
-                                {boost && boost.myBoost > 1 && (
-                                    <BoostPill $color={getBoostColor(boost.myBoost)}>
-                                        {formatBoost(boost.myBoost)}
-                                    </BoostPill>
+                                {multiplier && multiplier > 1 && (
+                                    <BoostPill $color={getBoostColor(multiplier)}>{formatBoost(multiplier)}</BoostPill>
                                 )}
                                 {strategy.userPosition > 0 && (
                                     <TokenBadge $color="#22d3ee">{formatUsd(strategy.userPosition)}</TokenBadge>
@@ -337,7 +278,13 @@ export function StrategyDetail({ strategies, defaultExpandedId }: Props) {
                                         {strategy.type === 'borrow' ? 'Incentive APR' : 'Effective APR'}
                                     </Text>
                                     <Text $fontWeight={700} $fontSize="1.1rem">
-                                        {formatApr(strategy.effectiveApr)}
+                                        {strategy.aprUnavailable
+                                            ? '—'
+                                            : formatApr(
+                                                  strategy.type === 'borrow'
+                                                      ? boost?.boostedApr ?? strategy.poolApr ?? strategy.baseApr
+                                                      : strategy.effectiveApr
+                                              )}
                                     </Text>
                                 </Flex>
                                 <CaretIcon $expanded={isExpanded}>&#9662;</CaretIcon>
@@ -348,6 +295,9 @@ export function StrategyDetail({ strategies, defaultExpandedId }: Props) {
                             <ExpandedContent>
                                 {/* ---- Narrative ---- */}
                                 <NarrativeBlock>
+                                    {strategy.aprUnavailable && (
+                                        <Text>An APR estimate is unavailable for this strategy.</Text>
+                                    )}
                                     {narrative.map((line, i) => (
                                         <NarrativeLine key={i}>
                                             <span style={line.color ? { color: line.color } : undefined}>
@@ -381,9 +331,13 @@ export function StrategyDetail({ strategies, defaultExpandedId }: Props) {
                                                 {strategy.positionTokens.map((pt, i) => (
                                                     <tr key={i}>
                                                         <MiniTd>{pt.symbol}</MiniTd>
-                                                        <MiniTd $align="right">{formatUsd(pt.priceUsd)}</MiniTd>
+                                                        <MiniTd $align="right">
+                                                            {unpriced ? '—' : formatUsd(pt.priceUsd)}
+                                                        </MiniTd>
                                                         <MiniTd $align="right">{formatNumber(pt.totalAmount)}</MiniTd>
-                                                        <MiniTd $align="right">{formatUsd(pt.totalValueUsd)}</MiniTd>
+                                                        <MiniTd $align="right">
+                                                            {unpriced ? '—' : formatUsd(pt.totalValueUsd)}
+                                                        </MiniTd>
                                                         <MiniTd $align="right">
                                                             {pt.userAmount > 0 ? formatNumber(pt.userAmount) : '-'}
                                                         </MiniTd>
@@ -468,7 +422,7 @@ export function StrategyDetail({ strategies, defaultExpandedId }: Props) {
                                     <Flex $width="100%" $justify="space-between" $align="center">
                                         <SubHeader>APR COMPONENTS</SubHeader>
                                         <Text $fontSize="0.85rem" $fontWeight={700}>
-                                            Base: {formatApr(strategy.baseApr)}
+                                            Base: {strategy.aprUnavailable ? '—' : formatApr(strategy.baseApr)}
                                             {boost && boost.boostedApr !== strategy.baseApr && (
                                                 <span style={{ color: getBoostColor(boost.myBoost), marginLeft: 8 }}>
                                                     Boosted: {formatApr(boost.boostedApr)}
@@ -489,7 +443,9 @@ export function StrategyDetail({ strategies, defaultExpandedId }: Props) {
                                             {strategy.components.map((comp, i) => (
                                                 <tr key={i}>
                                                     <MiniTd>{getSourceLabel(comp.source)}</MiniTd>
-                                                    <MiniTd $align="right">{formatApr(comp.apr)}</MiniTd>
+                                                    <MiniTd $align="right">
+                                                        {strategy.aprUnavailable ? '—' : formatApr(comp.apr)}
+                                                    </MiniTd>
                                                     <MiniTd $align="right">
                                                         {comp.boosted ? (
                                                             <BoostPill $color="#10b981">Yes</BoostPill>
@@ -497,7 +453,9 @@ export function StrategyDetail({ strategies, defaultExpandedId }: Props) {
                                                             <span style={{ opacity: 0.3 }}>No</span>
                                                         )}
                                                     </MiniTd>
-                                                    <MiniTd $align="right">{formatUsd(comp.apr * 1000)}</MiniTd>
+                                                    <MiniTd $align="right">
+                                                        {strategy.aprUnavailable ? '—' : formatUsd(comp.apr * 1000)}
+                                                    </MiniTd>
                                                 </tr>
                                             ))}
                                         </tbody>
@@ -511,11 +469,9 @@ export function StrategyDetail({ strategies, defaultExpandedId }: Props) {
                                             <StrategyBlock>
                                                 <SubHeader>POSITIONS &amp; BOOST</SubHeader>
                                                 <Text $fontSize="0.8rem" style={{ opacity: 0.5 }}>
-                                                    Base APR ({formatApr(boost.baseApr)}) is calculated against the
-                                                    boost-weighted total (
-                                                    {formatUsd(boost.totalBoostedValueParticipating)}), representing
-                                                    what a 1x user earns. Your {formatBoost(boost.myBoost)} boost
-                                                    multiplies this to {formatApr(boost.boostedApr)}.
+                                                    At 1×, the estimated APR is {formatApr(boost.baseApr)}. Applying
+                                                    your {formatBoost(boost.myBoost)} weight to eligible incentives
+                                                    brings it to {formatApr(boost.boostedApr)}.
                                                 </Text>
                                                 <MiniTable>
                                                     <thead>
@@ -648,25 +604,16 @@ export function StrategyDetail({ strategies, defaultExpandedId }: Props) {
                                                 )}
                                             </strong>
                                         </FooterStat>
-                                        {strategy.userPosition > 0 && (
+                                        {daily !== undefined && (
                                             <>
                                                 <FooterStat>
                                                     <span style={{ opacity: 0.5 }}>Your daily:</span>{' '}
-                                                    <strong style={{ color: '#22d3ee' }}>
-                                                        {formatUsd(
-                                                            ((boost?.boostedApr ?? strategy.baseApr) *
-                                                                strategy.userPosition) /
-                                                                365
-                                                        )}
-                                                    </strong>
+                                                    <strong style={{ color: '#22d3ee' }}>{formatUsd(daily)}</strong>
                                                 </FooterStat>
                                                 <FooterStat>
                                                     <span style={{ opacity: 0.5 }}>Your annual:</span>{' '}
                                                     <strong style={{ color: '#22d3ee' }}>
-                                                        {formatUsd(
-                                                            (boost?.boostedApr ?? strategy.baseApr) *
-                                                                strategy.userPosition
-                                                        )}
+                                                        {formatUsd(daily * 365)}
                                                     </strong>
                                                 </FooterStat>
                                             </>

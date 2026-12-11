@@ -89,6 +89,7 @@ describe('Earn collateral discovery', () => {
             haiAero: { weeklyHaiReward: 20, userPosition: 0 },
         }
         markets.coreDataLoaded = true
+        markets.storeDataLoaded = true
         markets.userPositionsList = [{ collateralName: 'HAIAERO', totalDebt: '10' }]
         markets.collateralTypesData = { collateralTypes: oldMarkets }
         openable.clear()
@@ -101,6 +102,7 @@ describe('Earn collateral discovery', () => {
         markets.userPositionsList = []
         const { result } = renderHook(() => useEarnStrategies())
         expect(result.current.totalBoostablePosition).toBe(0)
+        expect(result.current.netBoostValue).toBeUndefined()
         expect(result.current.averageAPR).toEqual({ averageWeightedAPR: 0, averageWeightedBoostedAPR: 0 })
     })
 
@@ -340,6 +342,69 @@ describe('Earn collateral discovery', () => {
         expect(lp()).toMatchObject({ walletBoost: 1.5, poolApr: 0.4 })
         expect(lp()?.boostAPR).toBeUndefined()
         expect(result.current.totalBoostablePosition).toBe(0)
+    })
+
+    it('computes net boost from the same estimated rewards as the two portfolio APRs', () => {
+        campaignStarted = true
+        kitePrice = '1'
+        markets.minterVaultsData = {
+            HAIAEROV2: { borrowerSnapshot: { blockNumber: 10, totalDebt: 100, walletDebts: { [wallet!]: 100 } } },
+        }
+        markets.userPositionsList = [{ collateralName: 'HAIAEROV2', totalDebt: '100' }]
+        lpBoosts.haiAero = 1
+        lpBoosts.haiAeroLp = { tvlUsd: 1000, userPositionUsd: 100, poolApr: 0.1, baseApr: 0.1, personalApr: 0.1 }
+        const { result } = renderHook(() => useEarnStrategies())
+        expect(result.current.totalBoostablePosition).toBe(200)
+        expect(result.current.averageAPR).toEqual({
+            averageWeightedAPR: (9125 + 10) / 2,
+            averageWeightedBoostedAPR: (18250 + 10) / 2,
+        })
+        expect(result.current.netBoostValue).toBeCloseTo((18250 + 10) / (9125 + 10), 12)
+    })
+
+    it('includes the normalized Curve wallet APR in Earn and its portfolio totals', () => {
+        campaignStarted = true
+        kitePrice = '2'
+        Object.assign(markets.strategyData, {
+            haiBoldLp: {
+                tvl: 20000,
+                userPosition: 50,
+                apr: 1.5,
+                loading: false,
+                boostApr: { myBoost: 1.5, baseAPR: 105, myBoostedAPR: 155 },
+            },
+        })
+        const { result } = renderHook(() => useEarnStrategies())
+        expect(result.current.rows.find((row) => row.earnLink === '/stake/hai-bold-curve-lp')).toMatchObject({
+            poolApr: 1.5,
+            boostEligible: true,
+            boostAPR: { myBoost: 1.5, baseAPR: 105, myBoostedAPR: 155 },
+        })
+        expect(result.current.netBoostValue).toBeCloseTo(155 / 105, 12)
+    })
+
+    it('clears the previous wallet’s Curve estimate while the next account loads', () => {
+        campaignStarted = true
+        kitePrice = '2'
+        Object.assign(markets.strategyData, {
+            haiBoldLp: {
+                tvl: 1000,
+                userPosition: 25,
+                apr: 0.2,
+                boostApr: { baseAPR: 12, myBoost: 1.5, myBoostedAPR: 18 },
+                loading: false,
+            },
+        })
+        const { result, rerender } = renderHook(() => useEarnStrategies())
+        expect(result.current.netBoostValue).toBe(1.5)
+        wallet = '0x0000000000000000000000000000000000000002'
+        markets.storeDataLoaded = false
+        rerender()
+        expect(result.current.rows.some((row) => row.earnLink === '/stake/hai-bold-curve-lp' && row.boostAPR)).toBe(
+            false
+        )
+        expect(result.current.totalBoostablePosition).toBe(0)
+        expect(result.current.netBoostValue).toBeUndefined()
     })
 
     it('sorts the Curve and borrowing rows by pool APR and leaves unpriced Base staking last', () => {

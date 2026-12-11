@@ -11,7 +11,10 @@ type Props = {
 }
 
 export function BoostOverview({ strategies }: Props) {
-    const boostableStrategies = useMemo(() => strategies.filter((s) => s.boost !== null && s.tvl > 0), [strategies])
+    const boostableStrategies = useMemo(
+        () => strategies.filter((s) => s.boost && s.boost.myValueParticipating > 0 && s.tvl > 0),
+        [strategies]
+    )
 
     if (boostableStrategies.length === 0) return null
 
@@ -36,7 +39,7 @@ export function BoostOverview({ strategies }: Props) {
                         <Value>{formatUsd(totalBoostedValue)}</Value>
                     </SummaryItem>
                     <SummaryItem>
-                        <Label>Boost Multiplier Effect</Label>
+                        <Label>Position-weighted boost</Label>
                         <Value style={{ color: totalBaseValue > 0 ? '#10b981' : 'inherit' }}>
                             {totalBaseValue > 0 ? formatBoost(totalBoostedValue / totalBaseValue) : '-'}
                         </Value>

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import * as v2 from '~/hooks/staking/useStakingSummaryV2'
+import { within } from '@testing-library/react'
 import { renderWithProviders } from '~/test/testUtils'
 import { StakeStats } from '~/containers/Stake/Stats'
 
@@ -24,6 +25,7 @@ describe('StakeStats uses V2 APR', () => {
             myShare: { value: 10, percentage: '10%' },
             stakingApr: { value: 1234, formatted: '12.34%' },
             boost: {
+                visible: false,
                 netBoostValue: 1.0,
                 netBoostFormatted: '1.00x',
                 boostedValue: 0,
@@ -46,14 +48,16 @@ describe('StakeStats uses V2 APR', () => {
             }),
         })
 
-        const { getByText } = renderWithProviders(
+        const { container } = renderWithProviders(
             <MemoryRouter>
                 <StakeStats />
             </MemoryRouter>
         )
+        const { getByText, queryByText } = within(container)
         // Presence of key labels is enough to confirm rendering path; APR is used inside Overview, but StakeStats relies on summary for numbers
         expect(getByText('Staking TVL')).toBeTruthy()
         expect(getByText('My KITE Staked')).toBeTruthy()
         expect(getByText('My stKITE Share')).toBeTruthy()
+        expect(queryByText('My Boost')).toBeNull()
     })
 })

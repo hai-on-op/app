@@ -6,12 +6,14 @@ import { Stats, Stat } from '~/components/Stats'
 import { Section, SectionHeader } from './index'
 
 type Props = {
+    reportedBoosts: Record<string, number>
+    includesPartial: boolean
     user: AggregatedUser
     totalDays: number
 }
 
-export function UserHeroStats({ user, totalDays }: Props) {
-    const avgBoost = calcAverageBoost(user.avgBoosts)
+export function UserHeroStats({ user, reportedBoosts, totalDays, includesPartial }: Props) {
+    const avgBoost = calcAverageBoost(reportedBoosts)
     const tokenEntries = Object.entries(user.avgDailyEarnedByToken)
     const totalStats = tokenEntries.length + 4 // tokens + days + boost + staked + share
 
@@ -36,8 +38,11 @@ export function UserHeroStats({ user, totalDays }: Props) {
                 />
                 <Stat
                     stat={{
-                        header: formatBoost(avgBoost),
-                        label: 'Avg Boost',
+                        header: avgBoost === undefined ? '—' : formatBoost(avgBoost),
+                        label: includesPartial ? 'Avg Reported Boost' : 'Avg Closing Boost',
+                        tooltip: includesPartial
+                            ? 'Mean of your strategy averages, using closing boosts for completed days and the latest reported boost for the partial day.'
+                            : 'Mean of your strategy averages from completed days with a recorded position.',
                     }}
                 />
                 <Stat

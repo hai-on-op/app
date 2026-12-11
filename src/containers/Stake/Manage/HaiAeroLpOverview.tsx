@@ -3,8 +3,10 @@ import styled from 'styled-components'
 
 import { Link } from '~/components/Link'
 import type { useHaiAeroLpPosition } from '~/hooks/staking/useHaiAeroLpPosition'
+import { useLpRewardWeight } from '~/hooks/staking/useEarnLpBoosts'
 import { formatHaiAeroLpAmount, haiAeroAeroLp } from '~/staking/configs/haiAeroAeroLp'
 import { Text } from '~/styles'
+import { formatRewardBoost } from '~/utils/formatting'
 import { formatTimeFromSeconds } from '~/utils/time'
 import { GetLpButton, OverviewContainer, OverviewGrid, OverviewHeader } from './OverviewLayout'
 import { OverviewStat } from './OverviewStat'
@@ -19,6 +21,7 @@ const percentage = new Intl.NumberFormat('en-US', { style: 'percent', maximumFra
 
 export function HaiAeroLpOverview({ position, connected, loading }: HaiAeroLpOverviewProps) {
     const account = connected ? position : undefined
+    const { boost } = useLpRewardWeight(account?.account, 'haiAero', !!account?.account, false)
     const share = account && (account.totalStaked.isZero() ? 0 : Number(account.staked) / Number(account.totalStaked))
     const shareLabel = share === undefined ? '—' : share > 0 && share < 0.0001 ? '<0.01%' : percentage.format(share)
 
@@ -57,6 +60,13 @@ export function HaiAeroLpOverview({ position, connected, loading }: HaiAeroLpOve
                     value={position ? formatTimeFromSeconds(position.cooldown) : '—'}
                     loading={loading}
                 />
+                {connected && (
+                    <OverviewStat
+                        label="My LP reward boost"
+                        value={boost === undefined ? '—' : formatRewardBoost(boost)}
+                        tooltip="Your share of staked KITE on Optimism increases the weight of your Base LP rewards, up to 2×. LP tokens in a pending withdrawal count until you withdraw them."
+                    />
+                )}
             </PoolGrid>
             <ContractLink href={`https://basescan.org/address/${haiAeroAeroLp.manager}`}>
                 View staking contract on BaseScan ↗

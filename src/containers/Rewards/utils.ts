@@ -1,4 +1,4 @@
-import type { StrategyTotalEntry, StrategyPosition } from './types'
+import type { StrategyTotalEntry, StrategyPosition, DailyUserData, DailyReport } from './types'
 
 // Sum duplicate strategy+token entries (e.g. two lpStaking pools)
 export function sumStrategyTotals(totals: StrategyTotalEntry[]): StrategyTotalEntry[] {
@@ -26,28 +26,84 @@ export function calcUserShare(userEarned: number, totalReward: number): number {
     return userEarned / totalReward
 }
 
+export function isPartialReportDay(day: Pick<DailyReport, 'dayTimestamp'>, generatedAt: string): boolean {
+    return day.dayTimestamp * 1000 > Date.parse(generatedAt)
+}
+
+export function getReportedBoosts(day: DailyUserData): Record<string, number> {
+    const boosts: Record<string, number> = {}
+    if (day.strategyPositions === undefined) {
+        // Older reports only identify an eligible campaign when they record earnings for it.
+        for (const [strategy, boost] of Object.entries(day.boosts ?? {})) {
+            const paid = Object.entries(day.dailyStrategyEarned ?? {}).some(
+                ([key, earned]) =>
+                    key.toLowerCase() === strategy.toLowerCase() && Object.values(earned).some((amount) => amount > 0)
+            )
+            if (paid && Number.isFinite(boost) && boost >= 1 && boost <= 2) boosts[strategy] = boost
+        }
+        return boosts
+    }
+
+    for (const [strategy, byToken] of Object.entries(day.strategyPositions)) {
+        // Combined legacy LP entries carry no pool identity. Retain the report's own key.
+        let entries = Object.entries(byToken)
+        if (strategy === 'minter' || strategy === 'lpStaking' || strategy.startsWith('lpStaking_')) {
+            entries = entries.filter(([token]) => token === 'KITE')
+        } else if (['haivelo', 'haivelo-historical', 'haiaero'].includes(strategy.toLowerCase())) {
+            entries = entries.filter(([token]) => token === 'HAI')
+        }
+        const valid = entries.filter(
+            ([, pos]) =>
+                pos.endOfDayWeight > 0 &&
+                Number.isFinite(pos.endOfDayBoost) &&
+                pos.endOfDayBoost >= 1 &&
+                pos.endOfDayBoost <= 2
+        )
+        const distinct = new Set(valid.map(([, pos]) => pos.endOfDayBoost))
+        for (const [token, pos] of valid) {
+            const key = distinct.size > 1 ? `${getStrategyLabel(strategy)} (${token})` : strategy
+            boosts[key] = pos.endOfDayBoost
+        }
+    }
+    return boosts
+}
+
+export function averageReportedBoosts(days: DailyUserData[]): Record<string, number> {
+    const totals: Record<string, { sum: number; count: number }> = {}
+    for (const day of days) {
+        for (const [strategy, boost] of Object.entries(getReportedBoosts(day))) {
+            if (!Number.isFinite(boost) || boost < 1 || boost > 2) continue
+            const total = totals[strategy] ?? { sum: 0, count: 0 }
+            total.sum += boost
+            total.count += 1
+            totals[strategy] = total
+        }
+    }
+    return Object.fromEntries(Object.entries(totals).map(([strategy, { sum, count }]) => [strategy, sum / count]))
+}
+
 // Max boost potential: how much more the user would earn at 2.0x boost
 export function calcMaxBoostPotential(
     pos: StrategyPosition,
     strategyPoolTotal: number,
     currentEarned: number
 ): { maxEarned: number; extraEarned: number; pctIncrease: number } | null {
-    if (pos.endOfDayBoost >= 2.0) return null
-
+    if (strategyPoolTotal <= 0 || currentEarned <= 0 || pos.avgUnboostedWeight <= 0) return null
     const s = pos.avgWeight / pos.avgTotalWeight
-    const b = pos.endOfDayBoost
+    const b = pos.avgWeight / pos.avgUnboostedWeight
+    if (!(s > 0 && s <= 1 && b >= 1 && b < 2)) return null
     const maxShare = (2 * s) / (b * (1 - s) + 2 * s)
     const maxEarned = strategyPoolTotal * maxShare
     const extraEarned = maxEarned - currentEarned
-    const pctIncrease = currentEarned > 0 ? extraEarned / currentEarned : 0
+    const pctIncrease = extraEarned / currentEarned
 
     return { maxEarned, extraEarned, pctIncrease }
 }
 
-// Average boost from avgBoosts (mean of values > 1.0)
-export function calcAverageBoost(avgBoosts: Record<string, number>): number {
-    const values = Object.values(avgBoosts).filter((b) => b > 1)
-    if (values.length === 0) return 1
+// Mean of recorded strategy averages, including unboosted positions.
+export function calcAverageBoost(avgBoosts: Record<string, number>): number | undefined {
+    const values = Object.values(avgBoosts).filter((b) => Number.isFinite(b) && b >= 1 && b <= 2)
+    if (values.length === 0) return undefined
     return values.reduce((sum, v) => sum + v, 0) / values.length
 }
 
@@ -70,10 +126,7 @@ export function formatShare(value: number): string {
     return '0%'
 }
 
-// Boost formatting: "1.33x"
-export function formatBoost(value: number): string {
-    return `${value.toFixed(2)}x`
-}
+export { formatRewardBoost as formatBoost } from '~/utils/formatting'
 
 // Boost color by threshold
 export function getBoostColor(boost: number): string {
@@ -85,10 +138,14 @@ export function getBoostColor(boost: number): string {
 // Human-readable boost key labels
 export const BOOST_KEY_LABELS: Record<string, string> = {
     minter: 'Minter',
+    lpStaking: 'LP staking (combined)',
+    haiVELO: 'haiVELO',
+    haiAERO: 'haiAERO',
     haivelo: 'haiVELO',
     haiaero: 'haiAERO',
     lpStaking_HAI_BOLD_CURVE: 'LP (HAI/BOLD)',
-    lpStaking_HAI_VELO_VELO: 'LP (HAI/VELO)',
+    lpStaking_BASE_HAIAERO_AERO: 'LP (haiAERO v2/AERO)',
+    lpStaking_HAI_VELO_VELO: 'LP (haiVELO/VELO)',
     lp: 'LP (Uniswap)',
 }
 
@@ -98,6 +155,8 @@ export const STRATEGY_LABELS: Record<string, string> = {
     'haiVELO-historical': 'haiVELO (hist)',
     haiAERO: 'haiAERO',
     lpStaking: 'LP Staking',
+    lpStaking_BASE_HAIAERO_AERO: 'haiAERO v2/AERO LP Staking',
+    lpStaking_HAI_BOLD_CURVE: 'HAI/BOLD LP Staking',
     minter: 'Minter',
     LP: 'LP',
 }

@@ -1,6 +1,6 @@
 import React from 'react'
-import { describe, it, expect, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import { renderWithProviders } from '~/test/testUtils'
 import * as statsHook from '../useStakeStats'
 import * as accountHook from '../useStakeAccount'
@@ -9,7 +9,10 @@ import * as pricesHook from '../useStakePrices'
 import * as effHook from '../useStakeEffectiveBalance'
 import * as shareHook from '../useStakeShare'
 import * as boostHook from '~/hooks/useBoost'
+import * as migration from '~/hooks/useAeroRewardsActive'
 import { useStakingSummaryV2 } from '../useStakingSummaryV2'
+
+afterEach(cleanup)
 
 function Comp({ address }: { address: `0x${string}` }) {
     const summary = useStakingSummaryV2(address)
@@ -20,12 +23,14 @@ function Comp({ address }: { address: `0x${string}` }) {
             <div data-testid="mine">{summary.myStaked.amountFormatted}</div>
             <div data-testid="apr">{summary.stakingApr.formatted}</div>
             <div data-testid="share">{summary.myShare.percentage}</div>
+            {summary.boost.visible && <div>{summary.boost.netBoostFormatted}</div>}
         </div>
     )
 }
 
 describe('useStakingSummaryV2', () => {
-    it('composes values and simulates correctly', async () => {
+    it.each([false, true])('composes KITE account stats across the rewards migration (active=%s)', async (active) => {
+        vi.spyOn(migration, 'useAeroRewardsActive').mockReturnValue(active)
         vi.spyOn(statsHook, 'useStakeStats').mockReturnValue({ data: { totalStaked: '100' }, isLoading: false } as any)
         vi.spyOn(accountHook, 'useStakeAccount').mockReturnValue({
             data: { stakedBalance: '10' },
@@ -57,5 +62,6 @@ describe('useStakingSummaryV2', () => {
         expect(screen.getByTestId('mine').textContent).toBe('10')
         expect(screen.getByTestId('apr').textContent).toBe('12.34%')
         expect(screen.getByTestId('share').textContent).toBe('8%')
+        expect(Boolean(screen.queryByText('1.23×'))).toBe(!active)
     })
 })

@@ -225,7 +225,9 @@ export function MinterOverview() {
                 />
                 <OverviewStat
                     value={
-                        hvBoost > 1 ? (
+                        !minterStrategy || minterStrategy.aprUnavailable ? (
+                            '—'
+                        ) : hvBoost > 1 ? (
                             <Flex $gap={8} $align="center">
                                 <Text $fontWeight={700} style={{ textDecoration: 'line-through', opacity: 0.5 }}>
                                     {formatNumberWithStyle(underlyingAPR, { style: 'percent', maxDecimals: 1 })}
@@ -242,7 +244,11 @@ export function MinterOverview() {
                         )
                     }
                     label="Deposit APR"
-                    tooltip={`Your boosted APR on ${config.displayName} rewards`}
+                    tooltip={
+                        minterStrategy?.aprUnavailable
+                            ? 'Past HAI grants have no scheduled daily rate.'
+                            : `Estimated APR on ${config.displayName} deposit rewards`
+                    }
                 />
 
                 {/* Progress bar section */}
