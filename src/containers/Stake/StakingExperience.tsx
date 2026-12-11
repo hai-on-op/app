@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import styled from 'styled-components'
 
 import type { StakingConfig } from '~/types/stakingConfig'
 import { createStakingClient } from '~/services/staking/client'
 import { NavContainer } from '~/components/NavContainer'
-import { Grid } from '~/styles'
+import { StakingBodyGrid } from './Manage/layout'
 import { Overview } from './Manage/Overview'
 import { ManageStaking } from './Manage/ManageStaking'
 import { StakeActivity } from './Activity'
@@ -43,25 +42,13 @@ export function StakingExperience({ config, client }: StakingExperienceProps) {
             headerContent={<></>}
         >
             {navIndex === 0 ? (
-                <BodyGrid>
+                <StakingBodyGrid>
                     <Overview simulation={simulation} config={config} />
                     <ManageStaking simulation={simulation} config={config} />
-                </BodyGrid>
+                </StakingBodyGrid>
             ) : (
                 <StakeActivity config={config} />
             )}
         </NavContainer>
     )
 }
-
-const BodyGrid = styled(Grid)`
-    width: 100%;
-    grid-template-columns: 5fr 3fr;
-    grid-gap: 48px;
-
-    ${({ theme }) => theme.mediaWidth.upToMedium`
-        grid-template-columns: 1fr;
-        grid-gap: 24px;
-        padding: 24px;
-    `}
-`

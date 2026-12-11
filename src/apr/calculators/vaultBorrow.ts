@@ -17,9 +17,14 @@ interface VaultBorrowInput {
 interface VaultBorrowResult {
     baseApr: number // decimal
     components: AprComponent[]
-    boost: BoostData
+    boost: BoostData | null
     tvl: number
     userPosition: number
+}
+
+export function getBorrowPoolApr(dailyKite: number, kiteUsd: number, debt: number, haiUsd: number): number | undefined {
+    if (![dailyKite, kiteUsd, debt, haiUsd].every((n) => Number.isFinite(n) && n > 0)) return undefined
+    return (dailyKite * kiteUsd * 365) / (debt * haiUsd)
 }
 
 /**
@@ -47,7 +52,20 @@ export function calculateVaultBorrowApr(input: VaultBorrowInput): VaultBorrowRes
         userPositionDebt,
     } = input
 
-    const tvl = parseFloat(totalMinted || '0') * haiPrice
+    const debt = Number(totalMinted)
+    const tvl = debt * haiPrice
+    if (collateralId === 'HAIAEROV2') {
+        // The distributor resolves proxy owners and excludes ineligible debt at its snapshot.
+        // The public aggregate supports a pool estimate, but cannot identify a wallet's reward weight.
+        const baseApr = getBorrowPoolApr(dailyKiteReward, kitePrice, debt, haiPrice) ?? 0
+        return {
+            baseApr,
+            components: [{ source: 'kite-incentives', apr: baseApr, boosted: false, label: 'Pool KITE incentives' }],
+            boost: null,
+            tvl,
+            userPosition: userPositionDebt * haiPrice,
+        }
+    }
 
     // Build per-user boost map
     const vaultBoostMap: Record<string, number> = {}

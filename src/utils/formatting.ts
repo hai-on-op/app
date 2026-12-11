@@ -19,7 +19,8 @@ export const formatCollateralLabel = (collateralName: string) => {
     if (collateralName === 'LUSD-A') return 'LUSD'
     if (collateralName === 'HAIVELO') return 'haiVELO v1'
     if (collateralName === 'HAIVELOV2') return 'haiVELO v2'
-    if (collateralName === 'HAIAERO') return 'haiAERO'
+    if (collateralName === 'HAIAERO') return 'haiAERO v1'
+    if (collateralName === 'HAIAEROV2') return 'haiAERO v2'
     return collateralName
 }
 

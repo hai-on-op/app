@@ -29,17 +29,18 @@ describe('dedicated minter vault selection', () => {
 
     it.each([
         { symbol: 'HAIVELOV2', Page: HaiVeloPage },
-        { symbol: 'HAIAERO', Page: HaiAeroPage },
+        { symbol: 'HAIAEROV2', Page: HaiAeroPage },
     ])('keeps the $symbol vault with claimable collateral in manage mode', ({ symbol, Page }) => {
         const empty = { id: '1', collateralName: symbol, collateral: '0', totalDebt: '0', freeCollateral: '0.0' }
         const claimable = { ...empty, id: '2', freeCollateral: '0.01' }
-        mocks.vaults = [empty, claimable]
+        const legacy = { ...claimable, id: '3', collateralName: 'HAIAERO', collateral: '100' }
+        mocks.vaults = [empty, claimable, legacy]
 
         const view = render(<Page />)
         expect(mocks.actions.setSingleVault).toHaveBeenLastCalledWith(claimable)
         expect(screen.getByTestId('action').textContent).toBe(String(VaultAction.DEPOSIT_BORROW))
 
-        mocks.vaults = [empty]
+        mocks.vaults = [empty, legacy]
         view.rerender(<Page />)
         expect(mocks.actions.setSingleVault).toHaveBeenLastCalledWith(undefined)
         expect(screen.getByTestId('action').textContent).toBe(String(VaultAction.CREATE))

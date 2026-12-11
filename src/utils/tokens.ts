@@ -165,14 +165,14 @@ export const tokenAssets: Record<string, Token> = {
         name: 'Aerodrome',
         icon: aeroImg,
     },
+    HAIAERO: {
+        symbol: 'HAIAERO',
+        name: 'haiAERO v1',
+        icon: haiAeroImg,
+    },
     HAIAEROV2: {
         symbol: 'HAIAEROV2',
         name: 'haiAERO v2',
-        icon: haiAeroImg,
-    },
-    HAIAERO: {
-        symbol: 'HAIAERO',
-        name: 'haiAERO',
         icon: haiAeroImg,
     },
     ALETH: {

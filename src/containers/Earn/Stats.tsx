@@ -93,20 +93,20 @@ export function EarnStats() {
                 suffixed: true,
                 style: 'currency',
             }),
-            label: 'Value Participating',
-            tooltip: 'Total eligible value participating in DAO rewards campaign activities',
+            label: 'Value With Estimated APR',
+            tooltip:
+                'USD value of positions included in your personalized rewards APR. Campaigns with only pool-level estimates are excluded.',
         },
         {
-            header: isNaN(netBoostValue) ? '...' : netBoostFormatted,
+            header: totalBoostablePosition > 0 ? netBoostFormatted : '—',
             label: 'My Net HAI Boost',
-            badge: 'BOOST',
+            badge: totalBoostablePosition > 0 ? 'BOOST' : undefined,
             tooltip: 'Your current boost multiplier based on your staked KITE.',
         },
         {
-            header: formattedAPR,
+            header: totalBoostablePosition > 0 ? formattedAPR : '—',
             label: 'My Rewards APR',
-            tooltip:
-                'Current estimated APR of campaign rewards based on current value participating and value of rewards tokens',
+            tooltip: 'Estimated APR across positions with a personalized reward calculation.',
         },
         {
             header: loading ? (

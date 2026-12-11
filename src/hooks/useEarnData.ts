@@ -56,11 +56,18 @@ interface EarnDataState {
     strategyData:
         | {
               hai?: { apr: number; tvl: number; userPosition: number }
-              haiVelo?: { tvl: number; userPosition: number; boostApr: unknown }
-              haiAero?: { tvl: number; userPosition: number; boostApr: unknown }
+              haiVelo?: { tvl: number; userPosition: number; boostApr: unknown; weeklyHaiReward?: number }
+              haiAero?: { tvl: number; userPosition: number; boostApr: unknown; weeklyHaiReward?: number }
               kiteStaking?: { tvl: number; userPosition: number; apr: number }
               haiBoldLp?: { tvl: number; userPosition: number; apr: number; boostApr: unknown; loading: boolean }
-              haiVeloVeloLp?: { tvl: number; userPosition: number; apr: number; boostApr: unknown; loading: boolean }
+              haiVeloVeloLp?: {
+                  tvl: number
+                  userPosition: number
+                  apr: number
+                  tradingApr?: number
+                  boostApr: unknown
+                  loading: boolean
+              }
           }
         | undefined
 

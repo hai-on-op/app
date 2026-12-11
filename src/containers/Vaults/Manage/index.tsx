@@ -55,18 +55,17 @@ export function ManageVault({ headerContent }: ManageVaultProps) {
 
     const requestedCollateral =
         location.pathname === '/vaults/open' ? params.get('collateral')?.toUpperCase() : undefined
-    const collateralName =
-        location.pathname === '/haiAERO'
-            ? 'HAIAERO'
-            : location.pathname === '/haiVELO'
-            ? 'HAIVELOV2'
-            : requestedCollateral || vault?.collateralName || collateral.name
+    const collateralName = isAeroLandingPage
+        ? 'HAIAEROV2'
+        : location.pathname === '/haiVELO'
+        ? 'HAIVELOV2'
+        : requestedCollateral || vault?.collateralName || collateral.name
     const isHAIVELO = collateralName === 'HAIVELOV2'
     const isHAIVELO_V1 = collateralName === 'HAIVELO'
     const isHAIAERO = collateralName === 'HAIAERO'
 
     const isMinterProtocol = isHAIVELO || isHAIAERO
-    const supportsAeroV2 = isMinterProtocol || isHAIVELO_V1
+    const supportsAeroV2 = isAeroLandingPage || isMinterProtocol || isHAIVELO_V1
 
     const { vault: vaultWithActivity } = useVaultById(vault?.id || '')
 
@@ -83,7 +82,9 @@ export function ManageVault({ headerContent }: ManageVaultProps) {
     useEffect(() => () => updateForm('clear'), [updateForm, formKey])
 
     const tabs = [
-        ...(supportsAeroV2 ? [{ id: 'aero-v2', label: isHAIAERO ? 'haiAERO v2' : 'Migrate to haiAERO v2' }] : []),
+        ...(supportsAeroV2
+            ? [{ id: 'aero-v2', label: isAeroLandingPage || isHAIAERO ? 'haiAERO v2' : 'Migrate to haiAERO v2' }]
+            : []),
         ...(isMinterProtocol ? [{ id: 'legacy-mint', label: isHAIAERO ? 'Mint haiAERO v1' : 'Mint haiVELO' }] : []),
         ...(isHAIAERO ? [{ id: 'legacy-bridge', label: 'Bridge haiAERO v1' }] : []),
         {
@@ -155,11 +156,18 @@ export function ManageVault({ headerContent }: ManageVaultProps) {
         }
 
         if (isAeroV2Tab) {
+            const vaultLink =
+                vault?.collateralName === 'HAIAEROV2'
+                    ? { href: `/vaults/manage?id=${vault.id}`, label: `Manage haiAERO v2 vault #${vault.id}` }
+                    : isOpenableCollateral('HAIAEROV2')
+                    ? { href: '/vaults/open?collateral=HAIAEROV2', label: 'Open a haiAERO v2 vault' }
+                    : undefined
             return (
                 <AeroV2Panel
                     key={`${initialMode}:${initialSource}`}
                     initialMode={initialMode}
                     initialSource={initialSource}
+                    vaultLink={vaultLink}
                     onLegacyBridge={() => history.push('/haiAERO?tab=aero-v2&mode=migrate&step=legacy-bridge')}
                 />
             )

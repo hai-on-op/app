@@ -4,7 +4,7 @@ import { useHistory } from 'react-router-dom'
 import { useAccount, useNetwork } from 'wagmi'
 
 import type { VaultLeg } from '~/types'
-import { NETWORK_ID, DEFAULT_VAULT_DATA, ActionState, VaultAction } from '~/utils'
+import { NETWORK_ID, DEFAULT_VAULT_DATA, ActionState, VaultAction, formatCollateralLabel } from '~/utils'
 import { useStoreActions, useStoreState } from '~/store'
 import { useVault } from '~/providers/VaultProvider'
 import { handleTransactionError, useEthersSigner, useGeb } from '~/hooks'
@@ -203,7 +203,7 @@ export function Confirm({ onClose }: ConfirmProps) {
                             value: {
                                 current: summary.collateral.current?.formatted,
                                 after: summary.collateral.after.formatted,
-                                label: collateral.name,
+                                label: formatCollateralLabel(collateral.name),
                             },
                         },
                         {

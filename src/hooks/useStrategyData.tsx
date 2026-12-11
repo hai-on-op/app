@@ -1,14 +1,10 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { utils } from 'ethers'
-import { formatNumberWithStyle, VITE_MAINNET_PUBLIC_RPC } from '~/utils'
+import { formatNumberWithStyle } from '~/utils'
 
 import { useBalance } from '~/hooks'
-import {
-    fetchHaiVeloLatestTransferAmount,
-    computeHaiVeloBoostApr,
-    HAI_REWARD_DISTRIBUTOR_ADDRESS,
-} from '~/services/haiVeloService'
-import { HAI_AERO_DEPOSITER_ADDRESS } from '~/services/minterProtocol/registry'
+import { computeHaiVeloBoostApr } from '~/services/haiVeloService'
+import { useWeeklyHaiRewardForHaiVelo, useWeeklyHaiRewardForHaiAero } from '~/apr/queries/useWeeklyHaiReward'
 import { useHaiVeloCollateralMapping } from './haivelo/useHaiVeloCollateralMapping'
 import { useHaiVeloBoostMap } from './haivelo/useHaiVeloBoostMap'
 import { useHaiAeroCollateralMapping } from './haiaero/useHaiAeroCollateralMapping'
@@ -38,19 +34,8 @@ const OP_TOKEN_ADDRESS = import.meta.env.VITE_OP_ADDRESS as string
 
 export function useStrategyData(systemStateData: any, velodromePricesData: any, address: any, stakingApyData: any) {
     // === State ===
-    const [haiVeloLatestTransferAmount, setHaiVeloLatestTransferAmount] = useState(0)
-    const [haiAeroLatestTransferAmount, setHaiAeroLatestTransferAmount] = useState(0)
-    const [haiVeloBoostApr, setHaiVeloBoostApr] = useState<any>({
-        haiVeloDailyRewardValue: 0,
-        totalBoostedValueParticipating: 0,
-        baseAPR: 0,
-        myBoost: 1,
-        myValueParticipating: 0,
-        myBoostedValueParticipating: 0,
-        myBoostedShare: 0,
-        myBoostedAPR: 0,
-    })
-
+    const { data: haiVeloLatestTransferAmount } = useWeeklyHaiRewardForHaiVelo()
+    const { data: haiAeroLatestTransferAmount } = useWeeklyHaiRewardForHaiAero()
     // === HAI Hold Strategy ===
     const { priceUsd: haiMarketPriceUsd } = useHaiMarketPrice()
     const haiPrice = Number(haiMarketPriceUsd || 1)
@@ -78,34 +63,6 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
     )
     const haiVeloUserPositionUsd = userHaiVeloQty * (haiVeloPrice || 0)
     const haiVeloTVL = combinedHaiVeloQtyTotal * (haiVeloPrice || 0)
-
-    useEffect(() => {
-        let mounted = true
-        fetchHaiVeloLatestTransferAmount({
-            rpcUrl: VITE_MAINNET_PUBLIC_RPC,
-            haiTokenAddress: HAI_TOKEN_ADDRESS,
-        }).then((amount) => {
-            if (mounted) setHaiVeloLatestTransferAmount(amount)
-        })
-        return () => {
-            mounted = false
-        }
-    }, [])
-
-    useEffect(() => {
-        let mounted = true
-        fetchHaiVeloLatestTransferAmount({
-            rpcUrl: VITE_MAINNET_PUBLIC_RPC,
-            haiTokenAddress: HAI_TOKEN_ADDRESS,
-            depositerAddress: HAI_AERO_DEPOSITER_ADDRESS,
-            distributorAddress: HAI_REWARD_DISTRIBUTOR_ADDRESS,
-        }).then((amount) => {
-            if (mounted) setHaiAeroLatestTransferAmount(amount)
-        })
-        return () => {
-            mounted = false
-        }
-    }, [])
 
     // === HAI AERO Deposit Strategy ===
     const haiAeroData = systemStateData?.collateralTypes.find((collateral: any) => collateral.id === 'HAIAERO')
@@ -180,17 +137,14 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
     // Campaign TVL = total staked LP tokens * LP token price
     const haiVeloVeloLpStakedTvlUsd = haiVeloVeloLpTotalStaked * (haiVeloVeloLpPriceUsd || 0)
 
-    useEffect(() => {
-        // Avoid re-compute until inputs are ready
-        if (!haiVeloCollateralMapping || !haiVeloBoostMap || haiVeloLatestTransferAmount === 0) return
-
+    const haiVeloBoostApr = useMemo(() => {
         // HAI rewards are shared between haiVELO depositors and haiVELO/VELO LP stakers
         // proportional to TVL. Adjust the transfer amount to only reflect the haiVELO share.
         const haiVeloRewardShare =
             haiVeloTVL > 0 && haiVeloVeloLpStakedTvlUsd > 0 ? haiVeloTVL / (haiVeloTVL + haiVeloVeloLpStakedTvlUsd) : 1
-        const adjustedTransferAmount = haiVeloLatestTransferAmount * haiVeloRewardShare
+        const adjustedTransferAmount = (haiVeloLatestTransferAmount ?? 0) * haiVeloRewardShare
 
-        const apr = computeHaiVeloBoostApr({
+        return computeHaiVeloBoostApr({
             mapping: haiVeloCollateralMapping,
             boostMap: haiVeloBoostMap as any,
             haiVeloPrice: haiVeloPrice || 0,
@@ -198,11 +152,6 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
             latestTransferAmount: adjustedTransferAmount,
             userAddress: address,
         })
-
-        // Use the APR computed from current collateral mapping TVL directly.
-        // This reflects the actual current distribution proportions accurately.
-        setHaiVeloBoostApr(apr)
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
         haiVeloCollateralMapping,
         haiVeloBoostMap,
@@ -214,44 +163,27 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
         haiVeloVeloLpStakedTvlUsd,
     ])
 
-    const [haiAeroBoostApr, setHaiAeroBoostApr] = useState<any>({
-        haiVeloDailyRewardValue: 0,
-        totalBoostedValueParticipating: 0,
-        baseAPR: 0,
-        myBoost: 1,
-        myValueParticipating: 0,
-        myBoostedValueParticipating: 0,
-        myBoostedShare: 0,
-        myBoostedAPR: 0,
-    })
-
-    useEffect(() => {
-        // Avoid re-compute until inputs are ready
-        if (!haiAeroCollateralMapping || !haiAeroBoostMap || haiAeroLatestTransferAmount === 0) return
-
+    const haiAeroBoostApr = useMemo(() => {
         // Reuse the same boost APR computation – math is protocol-agnostic
         const apr = computeHaiVeloBoostApr({
             mapping: haiAeroCollateralMapping,
             boostMap: haiAeroBoostMap as any,
             haiVeloPrice: haiAeroEffectivePrice || 0,
             haiPrice: haiPrice || 0,
-            latestTransferAmount: haiAeroLatestTransferAmount,
+            latestTransferAmount: haiAeroLatestTransferAmount ?? 0,
             userAddress: address,
         })
 
         // Recompute base APR using raw TVL from collateral mapping
         if (haiAeroTVL > 0) {
             const baseAprPercent = (apr.haiVeloDailyRewardValue / haiAeroTVL) * 365 * 100
-            const updated = {
+            return {
                 ...apr,
                 baseAPR: baseAprPercent,
                 myBoostedAPR: (apr.myBoost || 1) * baseAprPercent,
             }
-            setHaiAeroBoostApr(updated)
-        } else {
-            setHaiAeroBoostApr(apr)
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+        return apr
     }, [
         haiAeroCollateralMapping,
         haiAeroBoostMap,
@@ -424,11 +356,13 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
         () => ({
             hai: { apr: haiApr, tvl: haiTvl, userPosition: haiUserPosition },
             haiVelo: {
+                weeklyHaiReward: haiVeloLatestTransferAmount,
                 tvl: haiVeloTVL,
                 userPosition: haiVeloUserPositionUsd,
                 boostApr: haiVeloBoostApr,
             },
             haiAero: {
+                weeklyHaiReward: haiAeroLatestTransferAmount,
                 tvl: haiAeroTVL,
                 userPosition: haiAeroUserPositionUsd,
                 boostApr: haiAeroBoostApr,
@@ -449,6 +383,7 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
                 tvl: haiVeloVeloLpStakedTvlUsd,
                 userPosition: haiVeloVeloLpUserPositionUsd,
                 apr: haiVeloVeloLpAprData.netApr,
+                tradingApr: haiVeloVeloLpAprData.underlyingApr,
                 boostApr: haiVeloVeloLpBoostApr,
                 loading: haiVeloVeloLpAprData.loading || haiVeloVeloLpTvlLoading,
             },
@@ -458,9 +393,11 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
             haiTvl,
             haiUserPosition,
             haiVeloTVL,
+            haiVeloLatestTransferAmount,
             haiVeloUserPositionUsd,
             haiVeloBoostApr,
             haiAeroTVL,
+            haiAeroLatestTransferAmount,
             haiAeroUserPositionUsd,
             haiAeroBoostApr,
             kiteStakingTvl,
@@ -475,6 +412,7 @@ export function useStrategyData(systemStateData: any, velodromePricesData: any, 
             haiVeloVeloLpStakedTvlUsd,
             haiVeloVeloLpUserPositionUsd,
             haiVeloVeloLpAprData.netApr,
+            haiVeloVeloLpAprData.underlyingApr,
             haiVeloVeloLpAprData.loading,
             haiVeloVeloLpBoostApr,
             haiVeloVeloLpTvlLoading,

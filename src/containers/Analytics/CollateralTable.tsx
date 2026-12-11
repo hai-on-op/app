@@ -1,5 +1,5 @@
 import type { SetState, SortableHeader, Sorting, TokenAnalyticsData } from '~/types'
-import { formatDataNumber } from '~/utils'
+import { formatCollateralLabel, formatDataNumber } from '~/utils'
 
 import styled from 'styled-components'
 import { Flex, Grid, Popout, Text } from '~/styles'
@@ -43,7 +43,7 @@ export function CollateralTable({ headers, rows, sorting, setSorting }: Collater
                                 content: (
                                     <Flex $align="center" $gap={8}>
                                         <TokenArray tokens={[symbol as any]} hideLabel />
-                                        <Text $fontWeight={700}>{symbol}</Text>
+                                        <Text $fontWeight={700}>{formatCollateralLabel(symbol)}</Text>
                                     </Flex>
                                 ),
                             },

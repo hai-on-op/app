@@ -6,7 +6,7 @@ import { useVelodromePrices } from '~/providers/VelodromePriceProvider'
 import { useStakePrices } from './useStakePrices'
 import { useStakeStats } from './useStakeStats'
 import { useHaiVeloStats } from '~/hooks/haivelo/useHaiVeloStats'
-import { formatNumberWithStyle, VITE_MAINNET_PUBLIC_RPC } from '~/utils'
+import { formatNumberWithStyle } from '~/utils'
 import { fetchCurvePoolApr, calculateKiteIncentivesApr as calculateCurveKiteApr } from '~/services/curvePoolApr'
 import { fetchCurveLpTvlForOptimismLp } from '~/services/curveLpTvl'
 import {
@@ -16,13 +16,11 @@ import {
     calculateKiteIncentivesApr as calculateVeloKiteApr,
     calculateTradingFeeApr,
 } from '~/services/velodromePoolApr'
-import { fetchHaiVeloLatestTransferAmount } from '~/services/haiVeloService'
+import { useWeeklyHaiRewardForHaiVelo } from '~/apr/queries/useWeeklyHaiReward'
 import type { StakingConfig } from '~/types/stakingConfig'
 import { buildStakingService } from '~/services/stakingService'
 import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
 import { getStakingRewards } from '~/utils/rewards'
-
-const HAI_TOKEN_ADDRESS = import.meta.env.VITE_HAI_ADDRESS as string
 
 export type LpStakingAprResult = {
     loading: boolean
@@ -84,18 +82,7 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
     const isCurveLp = config?.tvl?.source === 'curve'
     const isVelodromeLp = config?.tvl?.source === 'velodrome'
 
-    const { data: weeklyHaiReward } = useQuery({
-        queryKey: ['weeklyHaiReward', isVelodromeLp],
-        // Only fetch weekly HAI reward for Velodrome LP pools
-        enabled: isVelodromeLp,
-        staleTime: 60_000,
-        queryFn: () => {
-            return fetchHaiVeloLatestTransferAmount({
-                rpcUrl: VITE_MAINNET_PUBLIC_RPC,
-                haiTokenAddress: HAI_TOKEN_ADDRESS,
-            })
-        },
-    })
+    const { data: weeklyHaiReward } = useWeeklyHaiRewardForHaiVelo(isVelodromeLp)
 
     // Fetch Curve pool data (TVL and LP price)
     const { data: curveData, isLoading: curveDataLoading } = useQuery({

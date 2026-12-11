@@ -34,11 +34,15 @@ export type BoostAPRData = {
 export type EarnCampaignDisplay = {
     label?: string
     startsAt?: number
+    hasPosition?: boolean
+    actionLabel?: string
     actionUnavailable?: string
+    aprLabel?: string
     aprUnavailable?: boolean
+    poolApr?: number
     showBoostRange?: boolean
     // When the Base LP has no verified USD valuation, show its staked token quantities.
-    lpStake?: { total: number; user: number }
+    lpStake?: { total: number; user?: number }
     rewardTokens?: TokenKey[]
 }
 

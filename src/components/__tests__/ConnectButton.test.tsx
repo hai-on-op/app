@@ -67,6 +67,8 @@ describe('wallet network prompt', () => {
     })
 
     it.each([
+        ['/stake/hai-aero-aero-lp', true],
+        ['/stake/hai-velo-velo-lp', false],
         ['/haiAERO', true],
         ['/haiVELO?tab=aero-v2', true],
         ['/vaults/manage?id=123&tab=aero-v2', true],

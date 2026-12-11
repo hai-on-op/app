@@ -12,10 +12,10 @@ import { useApr } from '~/apr/AprProvider'
 import { Loader } from '~/components/Loader'
 // import { ComingSoon } from '~/components/ComingSoon'
 
-import styled from 'styled-components'
-import { type DashedContainerProps, DashedContainerStyle, Flex, Grid, Text, CenteredFlex } from '~/styles'
+import { Flex, Text, CenteredFlex } from '~/styles'
 import { Swirl } from '~/components/Icons/Swirl'
 import { StatusLabel } from '~/components/StatusLabel'
+import { GetLpButton, OverviewContainer, OverviewGrid, OverviewHeader } from './OverviewLayout'
 import { OverviewProgressStat, OverviewStat } from './OverviewStat'
 // import { AlertTriangle, ArrowLeft, ArrowRight } from 'react-feather'
 // import { useBoost } from '~/hooks/useBoost'
@@ -268,8 +268,8 @@ export function Overview({ simulation, config }: OverviewProps) {
     )
 
     return (
-        <Container>
-            <Header>
+        <OverviewContainer>
+            <OverviewHeader>
                 <Flex $justify="flex-start" $align="center" $gap={12}>
                     <Text $fontWeight={700}>Staking Overview</Text>
                     {simValues.simulationMode && (
@@ -319,8 +319,8 @@ export function Overview({ simulation, config }: OverviewProps) {
                         <ExternalLink size={14} />
                     </GetLpButton>
                 )}
-            </Header>
-            <Inner $borderOpacity={0.2}>
+            </OverviewHeader>
+            <OverviewGrid $borderOpacity={0.2}>
                 <OverviewStat
                     loading={loading}
                     value={totalStaked.amountFormatted}
@@ -474,98 +474,7 @@ export function Overview({ simulation, config }: OverviewProps) {
                         />
                     </>
                 )}
-            </Inner>
-        </Container>
+            </OverviewGrid>
+        </OverviewContainer>
     )
 }
-
-const Container = styled(Flex).attrs((props) => ({
-    $width: '100%',
-    $column: true,
-    $justify: 'flex-start',
-    $align: 'flex-start',
-    ...props,
-}))``
-const Header = styled(Flex).attrs((props) => ({
-    $width: '100%',
-    $justify: 'space-between',
-    $align: 'center',
-    $gap: 12,
-    ...props,
-}))`
-    min-height: 60px;
-    padding: 24px 0px;
-
-    ${({ theme }) => theme.mediaWidth.upToSmall`
-        flex-direction: column;
-        justify-content: flex-start;
-        align-items: flex-start;
-    `}
-`
-
-const GetLpButton = styled.a`
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 16px;
-    font-size: 0.9em;
-    font-weight: 700;
-    color: ${({ theme }) => theme.colors.primary};
-    background: transparent;
-    border: 2px solid ${({ theme }) => theme.colors.primary};
-    border-radius: 999px;
-    cursor: pointer;
-    text-decoration: none;
-    transition: all 0.2s ease;
-
-    &:hover {
-        background: ${({ theme }) => theme.colors.primary};
-        color: white;
-    }
-`
-
-const Inner = styled(Grid).attrs((props) => ({
-    $width: '100%',
-    $columns: 'repeat(6, 1fr)',
-    $align: 'stretch',
-    ...props,
-}))<DashedContainerProps>`
-    ${DashedContainerStyle}
-    & > * {
-        padding: 18px;
-        &:nth-child(1) {
-            grid-column: 1 / 4;
-        }
-        &:nth-child(2) {
-            grid-column: 4 / -1;
-        }
-        &:nth-child(3) {
-            grid-column: 1 / 3;
-        }
-        &:nth-child(4) {
-            grid-column: 3 / 5;
-        }
-        &:nth-child(5) {
-            grid-column: 5 / -1;
-        }
-        &:nth-child(6) {
-            grid-column: 1 / -1;
-        }
-    }
-    &::after {
-        border-top: none;
-        border-right: none;
-    }
-
-    ${({ theme }) => theme.mediaWidth.upToMedium`
-        & > * {
-            &:nth-child(1) {
-                grid-column: 1 / -1;
-            }
-            &:nth-child(2) {
-                grid-column: 1 / -1;
-            }
-            padding: 12px;
-        }
-    `}
-`

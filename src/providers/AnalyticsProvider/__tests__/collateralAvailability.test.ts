@@ -43,4 +43,14 @@ describe('vault collateral availability', () => {
         expect(hasCollateralDebtCeiling('HAIVELO')).toBe(true)
         expect(isOpenableCollateral('HAIVELOV2')).toBe(true)
     })
+
+    it('treats haiAERO v1 and v2 as separately registered collateral with independent ceilings', () => {
+        const available = getCollateralAvailability()
+        expect(available.isOpenableCollateral('HAIAERO')).toBe(true)
+        expect(available.isOpenableCollateral('HAIAEROV2')).toBe(true)
+
+        const updated = getCollateralAvailability([{ symbol: 'HAIAEROV2', debtCeiling: BigNumber.from(0) }])
+        expect(updated.isOpenableCollateral('HAIAEROV2')).toBe(false)
+        expect(updated.isOpenableCollateral('HAIAERO')).toBe(true)
+    })
 })

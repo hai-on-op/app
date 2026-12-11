@@ -2,7 +2,7 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { type QueriedVault, formatNumberWithStyle, getRatePercentage } from '~/utils'
+import { type QueriedVault, formatCollateralLabel, formatNumberWithStyle, getRatePercentage } from '~/utils'
 import { useStoreState } from '~/store'
 import { useBoost } from '~/hooks/useBoost'
 import { useUnderlyingAPR } from '~/hooks/useUnderlyingAPR'
@@ -120,6 +120,7 @@ export function Overview({ vault }: OverviewProps) {
                 <OverviewStat
                     value={vault ? formatNumberWithStyle(vault.collateral) : '--'}
                     token={(vault?.collateralToken || '???') as any}
+                    tokenLabel={vault && formatCollateralLabel(vault.collateralToken)}
                     label="Locked Collateral"
                     convertedValue={
                         vault && collateralPrice

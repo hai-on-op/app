@@ -33,10 +33,20 @@ type StakingActivityTableProps = {
     loading?: boolean
     error?: string
     config?: StakingConfig
+    tokenLabel?: string
+    transactionLink?: (hash: string) => string
+    emptyContent?: string
 }
 
-export function StakingActivityTable({ positions, loading, error, config }: StakingActivityTableProps) {
-    const tokenLabel = config?.labels.token ?? '$KITE'
+export function StakingActivityTable({
+    positions,
+    loading,
+    error,
+    config,
+    tokenLabel = config?.labels.token ?? '$KITE',
+    transactionLink = (hash) => getEtherscanLink(NETWORK_ID, hash, 'transaction'),
+    emptyContent = 'No staking activity to display.',
+}: StakingActivityTableProps) {
     const [sorting, setSorting] = useState<Sorting>({
         key: 'Time',
         dir: 'desc',
@@ -72,7 +82,7 @@ export function StakingActivityTable({ positions, loading, error, config }: Stak
             error={error}
             errorContent={error}
             isEmpty={!positions.length}
-            emptyContent="No staking activity to display."
+            emptyContent={emptyContent}
             sorting={sorting}
             setSorting={setSorting}
             rows={rows.map((row, i) => (
@@ -97,7 +107,7 @@ export function StakingActivityTable({ positions, loading, error, config }: Stak
                         },
                         {
                             content: (
-                                <Link href={getEtherscanLink(NETWORK_ID, row.txHash, 'transaction')} target="_blank">
+                                <Link href={transactionLink(row.txHash)} target="_blank">
                                     <TxHashContainer>
                                         {shortenTxHash(row.txHash)}
                                         <ExternalLink size={12} />

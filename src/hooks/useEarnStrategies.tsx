@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { formatUnits } from 'ethers/lib/utils'
+import { getBorrowPoolApr } from '~/apr/calculators/vaultBorrow'
 import type { SortableHeader, Sorting } from '~/types'
 
 import { arrayToSorted, stringsExistAndAreEqual, tokenAssets } from '~/utils'
@@ -16,7 +17,6 @@ import { useAnalytics } from '~/providers/AnalyticsProvider'
 import { useVelodromePrices } from '~/providers/VelodromePriceProvider'
 import { useStoreState } from '~/store'
 import { utils } from 'ethers'
-import { useUnderlyingAPRWithStrategyData } from '~/hooks/useUnderlyingAPR'
 import { getPoolRewards, getVaultRewards } from '~/services/rewards/rewardCatalog'
 import { AERO_LP_KITE_PER_DAY, AERO_REWARDS_START_TIME, getStakingRewards } from '~/utils/rewards'
 import { useAeroRewardsActive } from './useAeroRewardsActive'
@@ -27,6 +27,35 @@ import { useHaiMarketPrice } from './useHaiMarketPrice'
 
 // Import the BaseStrategy type for state management
 type BaseStrategy = ReturnType<typeof createVaultStrategy>
+
+function fundedDeposit({
+    token,
+    funded,
+    hasPosition,
+    tvl,
+    userPosition,
+    earnLink,
+}: {
+    token: 'HAIVELO' | 'HAIAERO'
+    funded: boolean
+    hasPosition: boolean
+    tvl: number
+    userPosition: number
+    earnLink: string
+}): BaseStrategy[] {
+    if (!funded && !hasPosition) return []
+    return [
+        {
+            ...createSpecialStrategy({ pair: [token], tvl, userPosition, apr: 0, strategyType: 'deposit', earnLink }),
+            label: token === 'HAIAERO' ? 'haiAERO v1' : undefined,
+            hasPosition,
+            rewardTokens: funded ? ['HAI'] : [],
+            // Each grant uses its own historical position snapshot.
+            aprUnavailable: true,
+            actionLabel: hasPosition ? 'Manage' : 'View',
+        },
+    ]
+}
 
 const sortableHeaders: SortableHeader[] = [
     { label: 'Asset / Asset Pair' },
@@ -41,7 +70,7 @@ const sortableHeaders: SortableHeader[] = [
     },
     {
         label: 'Boost',
-        tooltip: `Amount of boost you will receive based on your participation and staked kite`,
+        tooltip: `The haiAERO v2 borrowing boost depends on your share of eligible debt. LP staking boosts depend on your share of staked KITE and LP tokens.`,
     },
     {
         label: 'APR',
@@ -85,18 +114,6 @@ export function useEarnStrategies() {
     } = useStoreState((state) => state)
     const { priceUsd: haiMarketPriceUsd } = useHaiMarketPrice()
 
-    // Ensure haiVELO deposit strategy APR matches underlying APR
-    const { underlyingAPR: haiVeloUnderlyingAPR } = useUnderlyingAPRWithStrategyData({
-        collateralType: 'HAIVELOV2',
-        strategyData,
-    })
-
-    // Ensure haiAERO deposit strategy APR matches underlying APR
-    const { underlyingAPR: haiAeroUnderlyingAPR } = useUnderlyingAPRWithStrategyData({
-        collateralType: 'HAIAERO',
-        strategyData,
-    })
-
     const userPositionByCollateral = useMemo(() => {
         return (userPositionsList || []).reduce<Record<string, number>>((acc, { totalDebt, collateralName }: any) => {
             const key = collateralName.toLowerCase()
@@ -138,7 +155,7 @@ export function useEarnStrategies() {
     // === Calculate Strategies ===
 
     const vaultStrategies = useMemo((): BaseStrategy[] => {
-        // Include the announced v2 campaign even before its collateral appears in the indexer.
+        // Keep the v2 campaign visible while the subgraph catches up to the SDK and on-chain vault data.
         const collateralTypes = collateralTypesData?.collateralTypes || []
         const campaigns = collateralTypes.filter((cType) =>
             Object.values(getVaultRewards(cType.id, aeroRewardsActive)).some((amount) => amount > 0)
@@ -147,9 +164,8 @@ export function useEarnStrategies() {
         const markets = campaigns.filter(({ id }) => id !== 'HAIAEROV2')
         const haiPrice = Number(haiMarketPriceUsd || 1)
 
-        return [...markets, v2 || { id: 'HAIAEROV2', debtAmount: '0', debtCeiling: '0' }].map((cType) => {
+        return [...markets, v2 || { id: 'HAIAEROV2', debtAmount: '0' }].map((cType) => {
             const isAeroV2 = cType.id === 'HAIAEROV2'
-            const canBorrow = !isAeroV2 || (Number(cType.debtCeiling) > 0 && isOpenableCollateral(cType.id))
             const assets = tokenAssets[cType.id]
             const cTypeUserPosition = userPositionByCollateral[cType.id.toLowerCase()]
             const rewards = getVaultRewards(cType.id, isAeroV2 || aeroRewardsActive)
@@ -184,12 +200,21 @@ export function useEarnStrategies() {
             if (isAeroV2) {
                 strategy.label = 'haiAERO v2'
                 strategy.startsAt = aeroRewardsActive ? undefined : AERO_REWARDS_START_TIME
-                strategy.actionUnavailable = !canBorrow && !cTypeUserPosition ? 'Vault unavailable' : undefined
-                if (strategy.actionUnavailable) strategy.earnLink = undefined
-                strategy.aprUnavailable =
-                    !aeroRewardsActive ||
-                    !vbr.totalBoostedValueParticipating ||
-                    !(Number(haiMarketPriceUsd) > 0 && Number(veloPrices?.KITE?.raw) > 0)
+                if (cTypeUserPosition === undefined && !isOpenableCollateral(cType.id)) {
+                    strategy.actionUnavailable = 'Vault unavailable'
+                    strategy.earnLink = undefined
+                }
+                strategy.showBoostRange = true
+                strategy.boostAPR = undefined
+                strategy.boostEligible = false
+                strategy.poolApr = getBorrowPoolApr(
+                    aeroRewardsActive ? rewards.KITE : 0,
+                    Number(veloPrices?.KITE?.raw),
+                    Number(cType.debtAmount),
+                    haiMarketPriceUsd
+                )
+                strategy.aprUnavailable = strategy.poolApr === undefined
+                strategy.apr = (strategy.poolApr ?? 0) * 100
             }
             return strategy
         })
@@ -220,10 +245,10 @@ export function useEarnStrategies() {
             aprUnavailable: true,
             lpStake: aeroLpPosition && {
                 total: Number(formatUnits(aeroLpPosition.totalStaked, 18)),
-                user: Number(formatUnits(aeroLpPosition.staked, 18)),
+                user: address ? Number(formatUnits(aeroLpPosition.staked, 18)) : undefined,
             },
         }),
-        [aeroLpPosition, aeroRewardsActive]
+        [aeroLpPosition, aeroRewardsActive, address]
     )
 
     const calculateSpecialStrategies = useCallback((): BaseStrategy[] => {
@@ -238,11 +263,11 @@ export function useEarnStrategies() {
 
         const haiVeloTvl = strategyData.haiVelo?.tvl || 0
         const haiVeloUserPositionUsd = strategyData.haiVelo?.userPosition || 0
-        const haiVeloBoostApr = strategyData.haiVelo?.boostApr
 
         const haiAeroTvl = strategyData.haiAero?.tvl || 0
         const haiAeroUserPositionUsd = strategyData.haiAero?.userPosition || 0
-        const haiAeroBoostApr = strategyData.haiAero?.boostApr
+        const haiVeloFunded = Number(strategyData.haiVelo?.weeklyHaiReward) > 0
+        const haiAeroFunded = Number(strategyData.haiAero?.weeklyHaiReward) > 0
 
         const kiteApr = strategyData.kiteStaking?.apr || 0
         const kiteTvl = strategyData.kiteStaking?.tvl || 0
@@ -272,6 +297,13 @@ export function useEarnStrategies() {
         const haiBoldLpTvl = strategyData.haiBoldLp?.tvl || 0
         const haiBoldLpUserPosition = strategyData.haiBoldLp?.userPosition || 0
         const haiBoldLpBoostApr = strategyData.haiBoldLp?.boostApr
+        const haiBoldPoolApr =
+            !strategyData.haiBoldLp?.loading &&
+            haiBoldLpTvl > 0 &&
+            Number(veloPrices?.KITE?.raw) > 0 &&
+            haiBoldLpApr > 0
+                ? haiBoldLpApr
+                : undefined
 
         // haiVELO/VELO LP staking data
         const haiVeloVeloLpApr = strategyData.haiVeloVeloLp?.apr || 0
@@ -288,32 +320,34 @@ export function useEarnStrategies() {
                 strategyType: 'hold',
                 boostEligible: false,
             }),
-            createSpecialStrategy({
-                pair: ['HAIVELO'],
+            ...fundedDeposit({
+                token: 'HAIVELO',
+                funded: haiVeloFunded,
+                hasPosition:
+                    haiVeloUserPositionUsd > 0 ||
+                    (userPositionsList || []).some(
+                        (vault) =>
+                            ['HAIVELO', 'HAIVELOV2'].includes(vault.collateralName) && Number(vault.collateral) > 0
+                    ),
                 tvl: haiVeloTvl,
-                apr: haiVeloUnderlyingAPR || 0,
                 userPosition: haiVeloUserPositionUsd,
-                strategyType: 'deposit',
                 earnLink: '/haiVELO',
-                boostAPR: haiVeloBoostApr as BoostAPRData,
-                boostEligible: true,
             }),
-            {
-                ...createSpecialStrategy({
-                    pair: ['HAIAERO'],
-                    tvl: haiAeroTvl,
-                    apr: haiAeroUnderlyingAPR || 0,
-                    userPosition: haiAeroUserPositionUsd,
-                    strategyType: 'deposit',
-                    earnLink:
-                        haiAeroUserPositionUsd > 0 || !isOpenableCollateral('HAIAERO')
-                            ? '/vaults?tab=user'
-                            : '/vaults/open?collateral=HAIAERO',
-                    boostAPR: haiAeroBoostApr as BoostAPRData,
-                    boostEligible: true,
-                }),
-                label: 'haiAERO v1',
-            },
+            ...fundedDeposit({
+                token: 'HAIAERO',
+                funded: haiAeroFunded,
+                hasPosition:
+                    haiAeroUserPositionUsd > 0 ||
+                    (userPositionsList || []).some(
+                        (vault) => vault.collateralName === 'HAIAERO' && Number(vault.collateral) > 0
+                    ),
+                tvl: haiAeroTvl,
+                userPosition: haiAeroUserPositionUsd,
+                earnLink:
+                    userPositionByCollateral.haiaero !== undefined || !isOpenableCollateral('HAIAERO')
+                        ? '/vaults?tab=user'
+                        : '/vaults/open?collateral=HAIAERO&tab=manage',
+            }),
             createSpecialStrategy({
                 pair: ['KITE'],
                 tvl: kiteTvl,
@@ -322,39 +356,51 @@ export function useEarnStrategies() {
                 strategyType: 'stake',
                 earnLink: '/stake',
             }),
-            createSpecialStrategy({
-                pair: ['HAI', 'BOLD'],
-                tvl: haiBoldLpTvl,
-                apr: haiBoldLpApr,
-                userPosition: haiBoldLpUserPosition,
-                strategyType: 'stake',
-                boostAPR: haiBoldLpBoostApr as BoostAPRData,
-                boostEligible: true,
-                earnLink: '/stake/hai-bold-curve-lp',
-                rewards: [{ token: 'KITE', emission: stakingRewards['lp-hai-bold-curve'].KITE }],
-            }),
+            {
+                ...createSpecialStrategy({
+                    pair: ['HAI', 'BOLD'],
+                    tvl: haiBoldLpTvl,
+                    apr: haiBoldLpApr,
+                    userPosition: haiBoldLpUserPosition,
+                    strategyType: 'stake',
+                    boostAPR: aeroRewardsActive ? undefined : (haiBoldLpBoostApr as BoostAPRData),
+                    boostEligible: !aeroRewardsActive,
+                    earnLink: '/stake/hai-bold-curve-lp',
+                    rewards: [{ token: 'KITE', emission: stakingRewards['lp-hai-bold-curve'].KITE }],
+                }),
+                poolApr: aeroRewardsActive ? haiBoldPoolApr : undefined,
+                aprUnavailable: aeroRewardsActive && haiBoldPoolApr === undefined,
+                showBoostRange: aeroRewardsActive,
+            },
             {
                 ...createSpecialStrategy({
                     pair: ['HAIVELO', 'VELO'],
                     tvl: haiVeloVeloLpTvl,
-                    apr: haiVeloVeloLpApr,
+                    apr: aeroRewardsActive ? strategyData.haiVeloVeloLp?.tradingApr || 0 : haiVeloVeloLpApr,
                     userPosition: haiVeloVeloLpUserPosition,
                     strategyType: 'stake',
-                    boostAPR: haiVeloVeloLpBoostApr as BoostAPRData,
-                    boostEligible: true,
+                    boostAPR: !aeroRewardsActive ? (haiVeloVeloLpBoostApr as BoostAPRData) : undefined,
+                    boostEligible: !aeroRewardsActive,
                     earnLink: '/stake/hai-velo-velo-lp',
                     rewards: [{ token: 'KITE', emission: stakingRewards['lp-hai-velo-velo'].KITE }].filter(
                         ({ emission }) => emission > 0
                     ),
                 }),
-                showBoostRange: aeroRewardsActive,
-                rewardTokens: aeroRewardsActive ? ['HAI'] : ['HAI', 'KITE'],
+                aprUnavailable:
+                    aeroRewardsActive && (strategyData.haiVeloVeloLp?.loading !== false || !(haiVeloVeloLpTvl > 0)),
+                aprLabel: aeroRewardsActive ? 'trading fees' : undefined,
+                showBoostRange: aeroRewardsActive && haiVeloFunded,
+                rewardTokens: [
+                    ...(haiVeloFunded ? ['HAI' as const] : []),
+                    ...(!aeroRewardsActive ? ['KITE' as const] : []),
+                ],
             },
         ]
     }, [
         strategyData,
-        haiVeloUnderlyingAPR,
-        haiAeroUnderlyingAPR,
+        userPositionsList,
+        userPositionByCollateral,
+        veloPrices?.KITE?.raw,
         stakingRewards,
         aeroRewardsActive,
         isOpenableCollateral,
@@ -463,7 +509,10 @@ export function useEarnStrategies() {
     const filteredRows = useMemo(
         () =>
             strategies.filter((strategy) => {
-                if (filterEmpty) return Number(strategy.userPosition) > 0 || Number(strategy.lpStake?.user) > 0
+                if (filterEmpty)
+                    return (
+                        strategy.hasPosition || Number(strategy.userPosition) > 0 || Number(strategy.lpStake?.user) > 0
+                    )
                 return (
                     !strategy.collateral ||
                     strategy.collateral === 'HAIAEROV2' ||
@@ -551,15 +600,19 @@ export function useEarnStrategies() {
                     dir: sorting.dir,
                     type: 'numerical',
                 })
-            case 'APR':
-                return arrayToSorted(filteredRows, {
-                    getProperty: (row: any) => {
-                        const aprValue = getBestAPRValue(row)
-                        return normalizeAPRValue(aprValue, row.strategyType)
+            case 'APR': {
+                const priced = filteredRows.filter((row) => !row.aprUnavailable)
+                const unpriced = filteredRows.filter((row) => row.aprUnavailable)
+                return arrayToSorted(priced, {
+                    getProperty: (row) => {
+                        if (row.poolApr !== undefined) return row.poolApr * 100
+                        if (row.aprLabel) return Number(row.apr) * 100
+                        return normalizeAPRValue(getBestAPRValue(row), row.strategyType)
                     },
                     dir: sorting.dir,
                     type: 'numerical',
-                })
+                }).concat(unpriced)
+            }
             default:
                 return arrayToSorted(filteredRows, {
                     getProperty: (row: any) => row.tvl,

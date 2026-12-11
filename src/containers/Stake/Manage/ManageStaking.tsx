@@ -4,7 +4,7 @@ import { ActionState, VaultAction, formatNumberWithStyle } from '~/utils'
 import { useStoreActions } from '~/store'
 import { useVault } from '~/providers/VaultProvider'
 // import { formatCollateralLabel } from '~/utils'
-import styled from 'styled-components'
+import { ManageCard, ManageCardBody, ManageCardFooter, ManageCardHeader } from './layout'
 import { CenteredFlex, Flex, HaiButton, Text } from '~/styles'
 import { NumberInput } from '~/components/NumberInput'
 // import { WrapETHModal } from '~/components/Modal/WrapETHModal'
@@ -153,13 +153,13 @@ export function ManageStaking({ simulation, config }: ManageStakingProps) {
 
     /*if (stakingDataLoading) {
         return (
-            <Container>
-                <Header>
+            <ManageCard>
+                <ManageCardHeader>
                     <Flex $width="100%" $justify="center" $align="center">
                         <Loader size={32} />
                     </Flex>
-                </Header>
-            </Container>
+                </ManageCardHeader>
+            </ManageCard>
         )
     }*/
 
@@ -220,8 +220,8 @@ export function ManageStaking({ simulation, config }: ManageStakingProps) {
                     isWithdraw={false}
                 />
             )}
-            <Container>
-                <Header>
+            <ManageCard>
+                <ManageCardHeader>
                     <Flex $width="100%" $justify="space-between" $align="center">
                         <Text $fontWeight={700}>{`Manage ${tokenLabel} Staking`}</Text>
                         {(Number(stakingAmount) > 0 || Number(unstakingAmount) > 0) && (
@@ -236,8 +236,8 @@ export function ManageStaking({ simulation, config }: ManageStakingProps) {
                             </Text>
                         )}
                     </Flex>
-                </Header>
-                <Body>
+                </ManageCardHeader>
+                <ManageCardBody>
                     <NumberInput
                         label={
                             <CenteredFlex $gap={8}>
@@ -348,8 +348,8 @@ export function ManageStaking({ simulation, config }: ManageStakingProps) {
                             </HaiButton>
                         </div>
                     )}
-                </Body>
-                <Footer>
+                </ManageCardBody>
+                <ManageCardFooter>
                     <ManageStakingError />
                     <HaiButton
                         $variant="yellowish"
@@ -366,77 +366,8 @@ export function ManageStaking({ simulation, config }: ManageStakingProps) {
                     >
                         {isUnStaking ? 'Unstake' : 'Stake'}
                     </HaiButton>
-                </Footer>
-            </Container>
+                </ManageCardFooter>
+            </ManageCard>
         </>
     )
 }
-
-const Container = styled(Flex).attrs((props) => ({
-    $column: true,
-    $shrink: 0,
-    ...props,
-}))`
-    max-width: 100%;
-    height: 592px;
-    margin-bottom: -143px;
-    background-color: #f7f1ff;
-    border-radius: 24px;
-    border: ${({ theme }) => theme.border.medium};
-
-    ${({ theme }) => theme.mediaWidth.upToMedium`
-        height: auto;
-        min-height: 480px;
-        margin-bottom: -119px;
-    `}
-`
-const Header = styled(Flex).attrs((props) => ({
-    $width: '100%',
-    $column: true,
-    $justify: 'flex-end',
-    $align: 'flex-start',
-    $gap: 12,
-    ...props,
-}))`
-    padding-top: 24px;
-    padding-bottom: 20px;
-    border-bottom: ${({ theme }) => theme.border.thin};
-
-    & > *:first-child {
-        padding: 0 24px;
-    }
-`
-const Body = styled(Flex).attrs((props) => ({
-    $width: '100%',
-    $column: true,
-    $justify: 'flex-start',
-    $align: 'flex-start',
-    $gap: 24,
-    $grow: 1,
-    $shrink: 1,
-    ...props,
-}))`
-    height: 100%;
-    padding: 24px;
-    overflow: auto;
-`
-// const WrapEthText = styled(Text).attrs((props) => ({
-//     $textAlign: 'right',
-//     $color: 'rgba(0,0,0,0.5)',
-//     $fontSize: '0.67em',
-//     ...props,
-// }))`
-//     width: 100%;
-//     margin-top: 8px;
-//     cursor: pointer;
-// `
-
-const Footer = styled(CenteredFlex).attrs((props) => ({
-    $column: true,
-    $gap: 12,
-    ...props,
-}))`
-    width: 100%;
-    padding: 24px;
-    border-top: ${({ theme }) => theme.border.thin};
-`

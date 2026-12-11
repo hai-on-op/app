@@ -1,27 +1,30 @@
 import { useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { BigNumber, utils } from 'ethers'
-import styled from 'styled-components'
 import type { Address, Hex } from 'viem'
 import { base } from 'viem/chains'
 import { useAccount, useNetwork, useSwitchNetwork, useWalletClient } from 'wagmi'
 
+import { CheckBox } from '~/components/CheckBox'
 import { LazyConnectButton } from '~/components/LazyConnectButton'
 import { Link } from '~/components/Link'
 import { NavContainer } from '~/components/NavContainer'
 import { NumberInput } from '~/components/NumberInput'
-import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
+import { haiAeroLpActivityKey } from '~/hooks/staking/useHaiAeroLpActivity'
 import { baseStakingClient, haiAeroManagerAbi, useHaiAeroLpPosition } from '~/hooks/staking/useHaiAeroLpPosition'
 import { ERC20_ABI } from '~/services/aeroV2/abi'
-import { haiAeroAeroLp as pool } from '~/staking/configs/haiAeroAeroLp'
-import { DashedContainerStyle, Flex, HaiButton, Text } from '~/styles'
-import { AERO_LP_KITE_PER_DAY, AERO_REWARDS_START_TIME } from '~/utils/rewards'
+import { formatHaiAeroLpAmount, haiAeroAeroLp as pool } from '~/staking/configs/haiAeroAeroLp'
+import { CenteredFlex, Flex, HaiButton, Text } from '~/styles'
 import { formatTimeFromSeconds } from '~/utils/time'
+import { HaiAeroLpActivity } from './HaiAeroLpActivity'
+import { HaiAeroLpOverview } from './Manage/HaiAeroLpOverview'
+import { ManageCard, ManageCardBody, ManageCardFooter, ManageCardHeader, StakingBodyGrid } from './Manage/layout'
 
 type Action = 'approveLp' | 'stake' | 'initiateWithdrawal' | 'approveReceipt' | 'withdraw' | 'cancelWithdrawal'
 
 const labels: Record<Action, string> = {
     approveLp: 'Approve LP tokens',
-    stake: 'Stake LP tokens',
+    stake: 'Stake',
     initiateWithdrawal: 'Start withdrawal',
     approveReceipt: 'Approve receipt tokens',
     withdraw: 'Withdraw LP tokens',
@@ -57,13 +60,6 @@ function parseAmount(value: string) {
     }
 }
 
-function displayAmount(wei?: BigNumber) {
-    if (!wei) return '—'
-    const exact = utils.formatEther(wei)
-    const rounded = Number(exact).toLocaleString('en-US', { maximumFractionDigits: 6 })
-    return rounded === '0' && !wei.isZero() ? '<0.000001' : rounded
-}
-
 function transactionError(error: unknown) {
     if (error && typeof error === 'object' && 'shortMessage' in error && typeof error.shortMessage === 'string')
         return error.shortMessage
@@ -77,7 +73,7 @@ export default function HaiAeroAeroLpStakePage() {
 }
 
 function StakeForm({ address }: { address?: `0x${string}` }) {
-    const rewardsActive = useAeroRewardsActive()
+    const queryClient = useQueryClient()
     const { chain } = useNetwork()
     const onBase = chain?.id === pool.chainId
     const { switchNetworkAsync } = useSwitchNetwork()
@@ -85,18 +81,17 @@ function StakeForm({ address }: { address?: `0x${string}` }) {
     const position = useHaiAeroLpPosition(address)
     const data = position.data
     const [tab, setTab] = useState(0)
-    const [input, setInput] = useState('')
+    const [entry, setEntry] = useState<{ side: 'stake' | 'unstake'; value: string }>({ side: 'stake', value: '' })
     const [busy, setBusy] = useState(false)
     const locked = useRef(false)
     const [error, setError] = useState('')
     const [status, setStatus] = useState('')
     const [hash, setHash] = useState('')
-    const unstaking = tab === 1
-    const amount = parseAmount(input)
+    const unstaking = entry.side === 'unstake'
+    const amount = parseAmount(entry.value)
     const available = unstaking ? data?.staked : data?.wallet
     const insufficient = amount && available && amount.gt(available)
     const pending = data && !data.pending.isZero()
-    const showInput = !unstaking || !pending || (!!data && !data.staked.isZero())
     const secondsLeft = data ? Math.max(0, data.withdrawAfter - data.timestamp) : 0
     const withdrawAction = data && data.receiptAllowance.lt(data.pending) ? 'approveReceipt' : 'withdraw'
     const canSubmit = Boolean(address && onBase && wallet && data && !position.isError && !busy)
@@ -128,7 +123,10 @@ function StakeForm({ address }: { address?: `0x${string}` }) {
             })
             if (superseded) throw new Error('Your wallet replaced this transaction.')
             if (receipt.status !== 'success') throw new Error('The transaction reverted on Base.')
-            if (action === 'stake' || action === 'initiateWithdrawal') setInput('')
+            if (call.to === pool.manager) {
+                void queryClient.invalidateQueries({ queryKey: haiAeroLpActivityKey(address) })
+            }
+            if (action === 'stake' || action === 'initiateWithdrawal') setEntry({ side: 'stake', value: '' })
             setStatus('Confirmed on Base.')
         } catch (err) {
             setError(transactionError(err))
@@ -151,161 +149,153 @@ function StakeForm({ address }: { address?: `0x${string}` }) {
     }
 
     return (
-        <NavContainer
-            navItems={['Stake', 'Unstake']}
-            selected={tab}
-            onSelect={(index) => {
-                if (busy || index === tab) return
-                setTab(index)
-                setInput('')
-            }}
-            headerContent={<Link href={pool.poolUrl}>Get haiAERO/AERO LP on Aero ↗</Link>}
-        >
-            <Layout>
-                <Flex $column $gap={16}>
-                    <Text as="h2" $fontSize="1.3rem" $fontWeight={700}>
-                        haiAERO/AERO LP staking
-                    </Text>
-                    <Text>
-                        Stake your LP tokens on Base to share in {AERO_LP_KITE_PER_DAY} KITE per day
-                        {rewardsActive
-                            ? '.'
-                            : ` starting ${new Date(AERO_REWARDS_START_TIME).toLocaleDateString('en-US', {
-                                  month: 'long',
-                                  day: 'numeric',
-                                  timeZone: 'UTC',
-                              })} UTC.`}
-                    </Text>
-                    <Stats>
-                        <div>
-                            <dt>Total staked</dt>
-                            <dd>{displayAmount(data?.totalStaked)} LP</dd>
-                        </div>
-                        {address && (
-                            <div>
-                                <dt>Your active stake</dt>
-                                <dd>{displayAmount(data?.staked)} LP</dd>
-                            </div>
-                        )}
-                        <div>
-                            <dt>Withdrawal cooldown</dt>
-                            <dd>{data ? formatTimeFromSeconds(data.cooldown) : '—'}</dd>
-                        </div>
-                    </Stats>
-                </Flex>
-                <Flex $column $gap={16}>
-                    {showInput && (
-                        <NumberInput
-                            aria-label={unstaking ? 'Amount to unstake' : 'Amount to stake'}
-                            label={unstaking ? 'Amount to unstake' : 'Amount to stake'}
-                            subLabel={address && available ? `Max: ${displayAmount(available)} LP` : ''}
-                            unitLabel="LP"
-                            onMax={available && !busy ? () => setInput(utils.formatEther(available)) : undefined}
-                            value={input}
-                            onChange={setInput}
-                            disabled={busy || !address}
-                            placeholder="0.00"
-                        />
-                    )}
-                    {unstaking && pending && data && (
-                        <>
-                            <Text $fontWeight={700}>Pending withdrawal · {displayAmount(data.pending)} LP</Text>
-                            <Text>
-                                {secondsLeft
-                                    ? `Available at ${new Date(data.withdrawAfter * 1000).toLocaleTimeString()}.`
-                                    : 'Your withdrawal is ready.'}
-                            </Text>
-                            {data.receiptBalance.lt(data.pending) && (
-                                <Text>
-                                    Return {displayAmount(data.pending.sub(data.receiptBalance))} more stHaiAeroAeroLP
-                                    to this wallet to complete withdrawal.
+        <NavContainer navItems={['Manage', 'Activity']} selected={tab} onSelect={setTab} compactQuery="upToMedium">
+            {tab === 1 ? (
+                <HaiAeroLpActivity address={address} />
+            ) : (
+                <StakingBodyGrid>
+                    <HaiAeroLpOverview position={data} connected={Boolean(address)} loading={position.isLoading} />
+                    <ManageCard>
+                        <ManageCardHeader>
+                            <Flex $width="100%" $justify="space-between" $align="center">
+                                <Text $fontWeight={700}>Manage haiAERO/AERO LP Staking</Text>
+                                {entry.value && (
+                                    <Text
+                                        as="button"
+                                        type="button"
+                                        $fontSize="0.8em"
+                                        $textDecoration="underline"
+                                        disabled={busy}
+                                        onClick={() => setEntry({ side: 'stake', value: '' })}
+                                    >
+                                        Clear All
+                                    </Text>
+                                )}
+                            </Flex>
+                        </ManageCardHeader>
+                        <ManageCardBody>
+                            {(['stake', 'unstake'] as const).map((side) => {
+                                const isStake = side === 'stake'
+                                const balance = isStake ? data?.wallet : data?.staked
+                                const selected = entry.side === side
+                                const update = (value: string) => setEntry({ side, value })
+                                return (
+                                    <NumberInput
+                                        key={side}
+                                        aria-label={isStake ? 'Amount to stake' : 'Amount to unstake'}
+                                        label={
+                                            <CenteredFlex $gap={8}>
+                                                <CheckBox
+                                                    checked={selected && Boolean(amount)}
+                                                    size={14}
+                                                    tabIndex={-1}
+                                                    aria-hidden
+                                                />
+                                                <Text>{isStake ? 'Stake' : 'Unstake'}</Text>
+                                            </CenteredFlex>
+                                        }
+                                        subLabel={
+                                            address && balance
+                                                ? `Max ${formatHaiAeroLpAmount(balance)} haiAERO/AERO LP`
+                                                : ''
+                                        }
+                                        placeholder={isStake ? 'Staking Amount' : 'Unstaking Amount'}
+                                        unitLabel={isStake ? 'haiAERO/AERO LP' : 'stHaiAeroAeroLP'}
+                                        onMax={
+                                            address && balance && !busy
+                                                ? () => update(utils.formatEther(balance))
+                                                : undefined
+                                        }
+                                        value={selected ? entry.value : ''}
+                                        onChange={update}
+                                        disabled={busy || !address}
+                                    />
+                                )
+                            })}
+                            {data && (
+                                <Text $fontSize="0.85em">
+                                    {pending && !data.staked.isZero()
+                                        ? `Adding LP restarts the ${formatTimeFromSeconds(
+                                              data.cooldown
+                                          )} cooldown for the full pending withdrawal.`
+                                        : `You can withdraw LP tokens ${formatTimeFromSeconds(
+                                              data.cooldown
+                                          )} after starting a withdrawal.`}
                                 </Text>
                             )}
-                        </>
-                    )}
-                    {position.isError && (
-                        <Text role="alert">
-                            Unable to read staking balances from Base.{' '}
-                            <button onClick={() => position.refetch()}>Retry</button>
-                        </Text>
-                    )}
-                    {!address ? (
-                        <LazyConnectButton />
-                    ) : !onBase ? (
-                        <HaiButton onClick={switchToBase}>Switch to Base</HaiButton>
-                    ) : (
-                        <>
-                            {unstaking && pending && data && (
-                                <>
+                            {pending && data && address && (
+                                <Flex $width="100%" $column $gap={12}>
+                                    <Text $fontWeight={700}>
+                                        Pending withdrawal · {formatHaiAeroLpAmount(data.pending)} LP
+                                    </Text>
+                                    <Text>
+                                        {secondsLeft
+                                            ? `Available at ${new Date(
+                                                  data.withdrawAfter * 1000
+                                              ).toLocaleTimeString()}.`
+                                            : 'Your withdrawal is ready.'}
+                                    </Text>
+                                    {data.receiptBalance.lt(data.pending) && (
+                                        <Text>
+                                            Return {formatHaiAeroLpAmount(data.pending.sub(data.receiptBalance))} more
+                                            stHaiAeroAeroLP to this wallet to complete withdrawal.
+                                        </Text>
+                                    )}
                                     <HaiButton
                                         $variant="yellowish"
+                                        $justify="center"
                                         disabled={!canSubmit || secondsLeft > 0 || data.receiptBalance.lt(data.pending)}
                                         onClick={() => submit(withdrawAction)}
                                     >
                                         {labels[withdrawAction]}
                                     </HaiButton>
-                                    <HaiButton disabled={!canSubmit} onClick={() => submit('cancelWithdrawal')}>
+                                    <HaiButton
+                                        $justify="center"
+                                        disabled={!canSubmit}
+                                        onClick={() => submit('cancelWithdrawal')}
+                                    >
                                         {labels.cancelWithdrawal}
                                     </HaiButton>
-                                </>
+                                </Flex>
                             )}
-                            {showInput && (
-                                <>
-                                    {unstaking && pending && data && (
-                                        <Text>
-                                            Adding LP restarts the {formatTimeFromSeconds(data.cooldown)} cooldown for
-                                            the full pending withdrawal.
-                                        </Text>
-                                    )}
-                                    <HaiButton
-                                        $variant="yellowish"
-                                        disabled={!canSubmit || !amount || !!insufficient}
-                                        onClick={() => submit(inputAction)}
-                                    >
-                                        {insufficient
-                                            ? 'Insufficient LP balance'
-                                            : unstaking && pending
-                                            ? 'Add to withdrawal'
-                                            : labels[inputAction]}
-                                    </HaiButton>
-                                </>
+                        </ManageCardBody>
+                        <ManageCardFooter>
+                            {position.isError && (
+                                <Text role="alert">
+                                    Unable to read staking balances from Base.{' '}
+                                    <button onClick={() => position.refetch()}>Retry</button>
+                                </Text>
                             )}
-                        </>
-                    )}
-                    {status && <Text role="status">{status}</Text>}
-                    {error && <Text role="alert">{error}</Text>}
-                    {hash && <Link href={`https://basescan.org/tx/${hash}`}>View transaction on BaseScan ↗</Link>}
-                </Flex>
-            </Layout>
+                            {status && <Text role="status">{status}</Text>}
+                            {error && <Text role="alert">{error}</Text>}
+                            {hash && (
+                                <Link href={`https://basescan.org/tx/${hash}`}>View transaction on BaseScan ↗</Link>
+                            )}
+                            {!address ? (
+                                <LazyConnectButton $width="100%" $justify="center" />
+                            ) : !onBase ? (
+                                <HaiButton $width="100%" $justify="center" onClick={switchToBase}>
+                                    Switch to Base
+                                </HaiButton>
+                            ) : (
+                                <HaiButton
+                                    $variant="yellowish"
+                                    $width="100%"
+                                    $justify="center"
+                                    disabled={!canSubmit || !amount || !!insufficient}
+                                    onClick={() => submit(inputAction)}
+                                >
+                                    {insufficient
+                                        ? 'Insufficient LP balance'
+                                        : unstaking && pending
+                                        ? 'Add to withdrawal'
+                                        : labels[inputAction]}
+                                </HaiButton>
+                            )}
+                        </ManageCardFooter>
+                    </ManageCard>
+                </StakingBodyGrid>
+            )}
         </NavContainer>
     )
 }
-
-const Layout = styled.div`
-    display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
-    gap: 48px;
-    width: 100%;
-    overflow-wrap: anywhere;
-    ${({ theme }) => theme.mediaWidth.upToMedium`
-        grid-template-columns: 1fr;
-        gap: 24px;
-        padding: 24px;
-    `}
-`
-
-const Stats = styled.dl`
-    ${DashedContainerStyle}
-    display: flex;
-    flex-wrap: wrap;
-    gap: 24px;
-    padding: 20px;
-    margin: 0;
-    dt {
-        font-size: 0.8rem;
-    }
-    dd {
-        margin: 4px 0 0;
-        font-weight: 700;
-    }
-`

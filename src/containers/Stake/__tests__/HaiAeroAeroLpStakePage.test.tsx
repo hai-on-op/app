@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BigNumber, utils } from 'ethers'
 import { ThemeProvider } from 'styled-components'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -41,6 +42,7 @@ const initial = () => ({
 let state = initial()
 let address: string | undefined
 let network: number
+let queryClient: QueryClient
 
 vi.mock('~/hooks/staking/useHaiAeroLpPosition', async () => ({
     ...(await vi.importActual<typeof import('~/hooks/staking/useHaiAeroLpPosition')>(
@@ -56,14 +58,16 @@ vi.mock('wagmi', async () => ({
     useSwitchNetwork: () => ({ switchNetworkAsync: mocks.switchChain }),
     useWalletClient: () => ({ data: { getAddresses: mocks.addresses, sendTransaction: mocks.send } }),
 }))
-vi.mock('~/hooks/useAeroRewardsActive', () => ({ useAeroRewardsActive: () => false }))
 vi.mock('~/components/LazyConnectButton', () => ({ LazyConnectButton: () => <button>Connect wallet</button> }))
+vi.mock('../HaiAeroLpActivity', () => ({ HaiAeroLpActivity: () => <div>Base staking activity</div> }))
 
 function page() {
     return (
-        <ThemeProvider theme={darkTheme}>
-            <HaiAeroAeroLpStakePage />
-        </ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+            <ThemeProvider theme={darkTheme}>
+                <HaiAeroAeroLpStakePage />
+            </ThemeProvider>
+        </QueryClientProvider>
     )
 }
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
@@ -87,6 +91,7 @@ describe('Base haiAERO/AERO LP staking', () => {
         state = initial()
         address = owner
         network = base.id
+        queryClient = new QueryClient()
         mocks.addresses.mockResolvedValue([owner])
         mocks.send.mockResolvedValue('0x' + 'a'.repeat(64))
         mocks.receipt.mockResolvedValue({ status: 'success' })
@@ -97,7 +102,6 @@ describe('Base haiAERO/AERO LP staking', () => {
         address = undefined
         const { rerender } = render(page())
         expect(button('Connect wallet')).toBeTruthy()
-        expect(screen.queryByText('Your active stake')).toBeNull()
         address = owner
         network = 10
         rerender(page())
@@ -116,7 +120,7 @@ describe('Base haiAERO/AERO LP staking', () => {
         expected(pool.stakeToken, 'approve', [pool.manager, tokens(qty)])
         state.allowance = tokens(qty)
         rerender(page())
-        await click('Stake LP tokens')
+        await click('Stake')
         expected(pool.manager, 'stake', [owner, tokens(qty)])
         expect(screen.getByRole('status').textContent).toBe('Confirmed on Base.')
         expect(mocks.refetch).toHaveBeenCalledTimes(2)
@@ -125,7 +129,7 @@ describe('Base haiAERO/AERO LP staking', () => {
     it('supports starting, extending and cancelling a pending withdrawal', async () => {
         state.staked = tokens('2')
         const { rerender } = render(page())
-        await click('Unstake')
+        expect(screen.getByText('40%')).toBeTruthy()
         enter('1', 'Amount to unstake')
         await click('Start withdrawal')
         expected(pool.manager, 'initiateWithdrawal', [tokens('1')])
@@ -145,7 +149,6 @@ describe('Base haiAERO/AERO LP staking', () => {
         state.pending = tokens('1.5')
         state.receiptBalance = tokens('0.5')
         const { rerender } = render(page())
-        await click('Unstake')
         expect(button('Approve receipt tokens').disabled).toBe(true)
         expect(screen.getByText(/Return 1 more stHaiAeroAeroLP/)).toBeTruthy()
         state.receiptBalance = state.pending
@@ -167,6 +170,22 @@ describe('Base haiAERO/AERO LP staking', () => {
         mocks.addresses.mockResolvedValueOnce([])
         await click('Approve LP tokens')
         expect(screen.getByRole('alert').textContent).toContain('account changed')
+        expect(mocks.send).not.toHaveBeenCalled()
+    })
+
+    it('shows both directions in Manage and preserves the active amount when viewing Activity', async () => {
+        render(page())
+        expect(button('Manage').getAttribute('aria-pressed')).toBe('true')
+        enter('1')
+        enter('0.25', 'Amount to unstake')
+        expect((screen.getByLabelText('Amount to stake') as HTMLInputElement).value).toBe('')
+        await click('Activity')
+        expect(screen.getByText('Base staking activity')).toBeTruthy()
+        expect(screen.queryByLabelText('Amount to unstake')).toBeNull()
+        await click('Manage')
+        expect((screen.getByLabelText('Amount to unstake') as HTMLInputElement).value).toBe('0.25')
+        await click('Clear All')
+        expect(button('Stake').disabled).toBe(true)
         expect(mocks.send).not.toHaveBeenCalled()
     })
 })
