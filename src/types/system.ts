@@ -31,6 +31,8 @@ export type BoostAPRData = {
     myBoostedAPR: number
 }
 
+export type EarnBoostAPR = Pick<BoostAPRData, 'myBoost' | 'baseAPR' | 'myBoostedAPR'>
+
 export type EarnCampaignDisplay = {
     label?: string
     startsAt?: number
@@ -40,7 +42,7 @@ export type EarnCampaignDisplay = {
     aprLabel?: string
     aprUnavailable?: boolean
     poolApr?: number
-    showBoostRange?: boolean
+    walletBoost?: number
     // When the Base LP has no verified USD valuation, show its staked token quantities.
     lpStake?: { total: number; user?: number }
     rewardTokens?: TokenKey[]
@@ -53,7 +55,7 @@ export type Strategy = EarnCampaignDisplay & {
     apr: number
     userPosition?: string
     strategyType: 'hold' | 'borrow' | 'farm' | 'deposit' | 'stake'
-    boostAPR?: BoostAPRData
+    boostAPR?: EarnBoostAPR
     netApr?: number
     underlyingApr?: number
     stabilityFee?: number

@@ -12,6 +12,7 @@ export const baseStakingClient = createPublicClient({ chain: base, transport: ht
 
 export const haiAeroManagerAbi = parseAbi([
     'function totalStaked() view returns (uint256)',
+    'function totalStakedRaw() view returns (uint256)',
     'function _params() view returns (uint256)',
     'function stakedBalances(address) view returns (uint256)',
     'function _pendingWithdrawals(address) view returns (uint256 amount, uint256 timestamp)',
@@ -37,6 +38,8 @@ async function readPosition(account: Address = zeroAddress) {
         [pending, started],
         receiptAllowance,
         receiptBalance,
+        totalStakedRaw,
+        chainId,
     ] = await baseStakingClient.multicall({
         allowFailure: false,
         contracts: [
@@ -53,9 +56,18 @@ async function readPosition(account: Address = zeroAddress) {
             { ...manager, functionName: '_pendingWithdrawals', args: [account] },
             { ...receipt, functionName: 'allowance', args: [account, pool.manager] },
             { ...receipt, functionName: 'balanceOf', args: [account] },
+            { ...manager, functionName: 'totalStakedRaw' },
+            {
+                address: base.contracts.multicall3.address,
+                abi: parseAbi(['function getChainId() view returns (uint256)']),
+                functionName: 'getChainId',
+            },
         ],
     })
+    if (Number(chainId) !== base.id) throw new Error('Base staking data came from a different chain.')
     return {
+        account,
+        rewardStake: { user: staked + pending, total: totalStakedRaw },
         totalStaked: BigNumber.from(total),
         wallet: BigNumber.from(wallet),
         allowance: BigNumber.from(allowance),

@@ -10,6 +10,7 @@ import { useStakingData } from '~/hooks/useStakingData'
 import { BigNumber } from 'ethers'
 import type { QueryCollateralType } from '~/utils'
 import type { TokenData, TokenFetchData } from '@hai-on-op/sdk'
+import type { MinterVaultData } from '~/apr/types'
 import { combineErrors, hasAnyError, type AppError } from '~/utils/errorHandling'
 
 interface VelodromePoolData {
@@ -48,7 +49,7 @@ interface UserPosition {
 interface EarnDataState {
     // Raw data
     systemStateData: { systemStates: Array<{ erc20CoinTotalSupply: string; [key: string]: unknown }> } | undefined
-    minterVaultsData: Record<string, { userDebtMapping: Record<string, string>; totalMinted: string }> | undefined
+    minterVaultsData: Record<string, MinterVaultData> | undefined
     collateralTypesData: { collateralTypes: QueryCollateralType[] } | undefined
     velodromeData: VelodromePoolData[] | undefined
     velodromePositionsData: VelodromePositionData[] | undefined
@@ -64,7 +65,6 @@ interface EarnDataState {
                   tvl: number
                   userPosition: number
                   apr: number
-                  tradingApr?: number
                   boostApr: unknown
                   loading: boolean
               }

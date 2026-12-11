@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react-hooks'
+import type { BorrowerSnapshot } from '~/services/rewards/haiAeroBorrowers'
 import { parseEther } from 'ethers/lib/utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,10 +8,11 @@ import { HAI_AERO_LP_STAKE_PATH } from '~/staking/configs/haiAeroAeroLp'
 import { AERO_REWARDS_START_TIME } from '~/utils/rewards'
 
 const oldMarkets = [
-    { id: 'HAIAERO', debtAmount: '100', debtCeiling: '0' },
-    { id: 'HAIVELOV2', debtAmount: '200', debtCeiling: '500' },
+    { id: 'HAIAERO', debtAmount: '100', debtCeiling: '0', accumulatedRate: '1' },
+    { id: 'HAIVELOV2', debtAmount: '200', debtCeiling: '500', accumulatedRate: '1' },
 ]
 const markets = {
+    minterVaultsData: undefined as { HAIAEROV2: { borrowerSnapshot: BorrowerSnapshot } } | undefined,
     collateralTypesData: { collateralTypes: oldMarkets },
     strategyData: {
         kiteStaking: { userPosition: 100, apr: 6 },
@@ -36,7 +38,29 @@ let basePosition = { totalStaked: parseEther('0'), staked: parseEther('0'), wall
 vi.mock('./useEarnData', () => ({ useEarnData: () => markets }))
 vi.mock('./useAeroRewardsActive', () => ({ useAeroRewardsActive: () => campaignStarted }))
 vi.mock('wagmi', async () => ({ ...(await vi.importActual<object>('wagmi')), useAccount: () => ({ address: wallet }) }))
-vi.mock('./staking/useHaiAeroLpPosition', () => ({ useHaiAeroLpPosition: () => ({ data: basePosition }) }))
+vi.mock('./staking/useHaiAeroLpPosition', () => ({
+    useHaiAeroLpPosition: () => ({
+        data: {
+            ...basePosition,
+            rewardStake: {
+                total: basePosition.totalStaked.toBigInt(),
+                user: basePosition.staked.toBigInt(),
+            },
+        },
+    }),
+}))
+const lpBoosts: {
+    haiAero?: number
+    haiBold?: number
+    haiAeroLp: {
+        tvlUsd?: number
+        userPositionUsd?: number
+        poolApr?: number
+        baseApr?: number
+        personalApr?: number
+    }
+} = { haiAeroLp: {} }
+vi.mock('./staking/useEarnLpBoosts', () => ({ useEarnLpBoosts: () => lpBoosts }))
 vi.mock('./useBoost', () => ({ useBoost: () => boosts }))
 vi.mock('~/providers/AnalyticsProvider', () => ({ useAnalytics: () => ({ isOpenableCollateral }) }))
 vi.mock('~/providers/ClaimsProvider', () => ({ useClaims: () => ({}) }))
@@ -50,6 +74,10 @@ vi.mock('./useUnderlyingAPR', () => ({ useUnderlyingAPRWithStrategyData: () => (
 describe('Earn collateral discovery', () => {
     beforeEach(() => {
         wallet = '0x0000000000000000000000000000000000000001'
+        markets.minterVaultsData = undefined
+        lpBoosts.haiAero = undefined
+        lpBoosts.haiBold = undefined
+        lpBoosts.haiAeroLp = {}
         kitePrice = '0'
         markets.strategyData = {
             kiteStaking: { userPosition: 100, apr: 6 },
@@ -154,7 +182,10 @@ describe('Earn collateral discovery', () => {
         expect(borrower()?.actionUnavailable).toBeUndefined()
         openable.delete('HAIAEROV2')
         markets.collateralTypesData = {
-            collateralTypes: [...oldMarkets, { id: 'HAIAEROV2', debtAmount: '0', debtCeiling: '100' }],
+            collateralTypes: [
+                ...oldMarkets,
+                { id: 'HAIAEROV2', debtAmount: '0', debtCeiling: '100', accumulatedRate: '1' },
+            ],
         }
         rerender()
         expect(borrower()?.earnLink).toBeUndefined()
@@ -168,13 +199,63 @@ describe('Earn collateral discovery', () => {
         campaignStarted = true
         kitePrice = '2'
         markets.collateralTypesData = {
-            collateralTypes: [...oldMarkets, { id: 'HAIAEROV2', debtAmount: '10000', debtCeiling: '100000' }],
+            collateralTypes: [
+                ...oldMarkets,
+                { id: 'HAIAEROV2', debtAmount: '8000', debtCeiling: '100000', accumulatedRate: '1.25' },
+            ],
         }
         const { result } = renderHook(() => useEarnStrategies())
         const borrower = result.current.rows.find(({ collateral }) => collateral === 'HAIAEROV2')
-        expect(borrower).toMatchObject({ poolApr: 3.65, aprUnavailable: false, showBoostRange: true })
+        expect(borrower).toMatchObject({ poolApr: 3.65, aprUnavailable: false })
         expect(borrower?.boostAPR).toBeUndefined()
         expect(borrower?.boostEligible).toBe(false)
+    })
+
+    it('shows the borrower’s own rate and weight from the fixed budget and clears them on wallet change', () => {
+        campaignStarted = true
+        kitePrice = '2'
+        const owner = wallet!
+        markets.minterVaultsData = {
+            HAIAEROV2: { borrowerSnapshot: { totalDebt: 1000, walletDebts: { [owner]: 1000 } } },
+        }
+        markets.userPositionsList = [{ collateralName: 'HAIAEROV2', totalDebt: '1000' }]
+        const { result, rerender } = renderHook(() => useEarnStrategies())
+        const row = () => result.current.rows.find(({ collateral }) => collateral === 'HAIAEROV2')
+        expect(row()).toMatchObject({
+            userPosition: 1000,
+            tvl: 1000,
+            earnLink: '/vaults?tab=user',
+            boostAPR: { myBoost: 2, baseAPR: 1825, myBoostedAPR: 3650 },
+        })
+        expect(result.current.netBoostValue).toBe(2)
+        expect(result.current.averageAPR.averageWeightedBoostedAPR).toBe(3650)
+        wallet = '0x0000000000000000000000000000000000000002'
+        rerender()
+        expect(row()?.boostAPR).toBeUndefined()
+        expect(row()?.userPosition).toBe(0)
+        expect(result.current.totalBoostablePosition).toBe(0)
+    })
+
+    it('shows priced Base LP with wallet-specific APR and excludes pool-only estimates from the portfolio', () => {
+        campaignStarted = true
+        markets.userPositionsList = []
+        lpBoosts.haiAero = 1.5
+        lpBoosts.haiAeroLp = { tvlUsd: 200, userPositionUsd: 50, poolApr: 0.4, baseApr: 0.32, personalApr: 0.48 }
+        const { result, rerender } = renderHook(() => useEarnStrategies())
+        const lp = () => result.current.rows.find(({ earnLink }) => earnLink === HAI_AERO_LP_STAKE_PATH)
+        expect(lp()).toMatchObject({
+            walletBoost: 1.5,
+            tvl: 200,
+            userPosition: 50,
+            boostAPR: { baseAPR: 32, myBoost: 1.5, myBoostedAPR: 48 },
+            aprUnavailable: false,
+        })
+        expect(result.current.averageAPR.averageWeightedBoostedAPR).toBe(48)
+        lpBoosts.haiAeroLp = { tvlUsd: 200, userPositionUsd: 50, poolApr: 0.4 }
+        rerender()
+        expect(lp()).toMatchObject({ walletBoost: 1.5, poolApr: 0.4 })
+        expect(lp()?.boostAPR).toBeUndefined()
+        expect(result.current.totalBoostablePosition).toBe(0)
     })
 
     it('sorts the Curve and borrowing rows by pool APR and leaves unpriced Base staking last', () => {
@@ -190,7 +271,10 @@ describe('Earn collateral discovery', () => {
             },
         })
         markets.collateralTypesData = {
-            collateralTypes: [...oldMarkets, { id: 'HAIAEROV2', debtAmount: '10000', debtCeiling: '100000' }],
+            collateralTypes: [
+                ...oldMarkets,
+                { id: 'HAIAEROV2', debtAmount: '10000', debtCeiling: '100000', accumulatedRate: '1' },
+            ],
         }
         const { result } = renderHook(() => useEarnStrategies())
         const campaigns = () =>
@@ -202,7 +286,7 @@ describe('Earn collateral discovery', () => {
             )
         act(() => result.current.setSorting({ key: 'APR', dir: 'asc' }))
         expect(campaigns().map((row) => row.poolApr)).toEqual([1.5, 3.65, undefined])
-        expect(campaigns()[0]).toMatchObject({ showBoostRange: true, aprUnavailable: false, boostEligible: false })
+        expect(campaigns()[0]).toMatchObject({ aprUnavailable: false, boostEligible: false })
         expect(campaigns()[0].boostAPR).toBeUndefined()
         act(() => result.current.setSorting({ key: 'APR', dir: 'desc' }))
         expect(campaigns().map((row) => row.poolApr)).toEqual([3.65, 1.5, undefined])
@@ -226,7 +310,7 @@ describe('Earn collateral discovery', () => {
             aprUnavailable: true,
         })
         const veloLp = result.current.rows.find(({ earnLink }) => earnLink === '/stake/hai-velo-velo-lp')
-        expect(veloLp).toMatchObject({ rewards: [], rewardTokens: [], showBoostRange: false })
+        expect(veloLp).toMatchObject({ rewards: [], rewardTokens: [] })
     })
 
     it('keeps a native vault deposit in My Positions while the USD price is unavailable', () => {

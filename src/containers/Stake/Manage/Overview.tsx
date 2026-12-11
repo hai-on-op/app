@@ -138,12 +138,6 @@ export function Overview({ simulation, config }: OverviewProps) {
 
     // Dynamic descriptions based on pool type
     const bd = effectiveAprBreakdown
-    const underlyingLabel = bd?.underlyingLabel || 'Underlying LP APY'
-    const underlyingDescription = isCurveLp
-        ? 'Trading fees from the Curve pool'
-        : isVelodromeLp
-        ? 'Trading fees from the Velodrome pool'
-        : 'Underlying pool yield'
 
     // Tooltip content for LP staking APR breakdown
     const hasBoost = bd && bd.boost > 1
@@ -152,15 +146,17 @@ export function Overview({ simulation, config }: OverviewProps) {
         : ''
     const lpAprBreakdownTooltip = bd ? (
         <div style={{ width: '100%' }}>
-            <div style={{ marginBottom: '8px' }}>
-                <Text $fontSize=".9rem" $fontWeight={700}>
-                    {underlyingLabel}
-                </Text>
-                <Text $fontSize=".9rem">{bd.underlyingAprFormatted}</Text>
-                <Text $fontSize=".75rem" style={{ opacity: 0.7 }}>
-                    {underlyingDescription}
-                </Text>
-            </div>
+            {bd.underlyingLabel && (
+                <div style={{ marginBottom: '8px' }}>
+                    <Text $fontSize=".9rem" $fontWeight={700}>
+                        {bd.underlyingLabel}
+                    </Text>
+                    <Text $fontSize=".9rem">{bd.underlyingAprFormatted}</Text>
+                    <Text $fontSize=".75rem" style={{ opacity: 0.7 }}>
+                        Trading fees from the Curve pool
+                    </Text>
+                </div>
+            )}
             {/* HAI Rewards - only for Velodrome pools */}
             {isVelodromeLp && bd.haiRewardsApr > 0 && (
                 <div style={{ marginBottom: '8px' }}>
@@ -218,7 +214,8 @@ export function Overview({ simulation, config }: OverviewProps) {
                 </Text>
                 {hasBoost && (
                     <Text $fontSize=".75rem" style={{ opacity: 0.7 }}>
-                        {bd.underlyingAprFormatted} + {boostedIncentivesFormatted}
+                        {bd.underlyingLabel ? bd.underlyingAprFormatted : bd.haiRewardsAprFormatted} +{' '}
+                        {boostedIncentivesFormatted}
                     </Text>
                 )}
             </div>

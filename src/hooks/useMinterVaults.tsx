@@ -1,5 +1,8 @@
 import { useMemo } from 'react'
 import { ApolloError, useQuery, gql } from '@apollo/client'
+import { useQuery as useRpcQuery } from '@tanstack/react-query'
+import { readHaiAeroBorrowers, type BorrowerSnapshot } from '~/services/rewards/haiAeroBorrowers'
+import { NETWORK_ID } from '~/utils/constants'
 
 const MINTER_VAULTS_QUERY = gql`
     query GetMinterVaults($collateralTypeIds: [ID!]!) {
@@ -50,6 +53,7 @@ export type UserDebtMapping = {
 
 export type VaultData = {
     cType: string
+    borrowerSnapshot?: BorrowerSnapshot
     totalMinted: string
     userMinted: string
     userDebtMapping: UserDebtMapping
@@ -98,6 +102,14 @@ export function useMinterVaults(address?: string): MinterVaultsData {
         nextFetchPolicy: 'cache-first',
     })
 
+    const borrowers = useRpcQuery({
+        queryKey: ['earn', 'HAIAEROV2', 'finalized-borrowers', NETWORK_ID],
+        queryFn: readHaiAeroBorrowers,
+        enabled: !!address && NETWORK_ID === 10 && !!vaultsData?.collateralTypes.some(({ id }) => id === 'HAIAEROV2'),
+        staleTime: 60_000,
+        refetchInterval: 60_000,
+    })
+    const borrowerSnapshot = address && borrowers.isSuccess ? borrowers.data : undefined
     const formattedData = useMemo(() => {
         if (!vaultsData || !allSafesData) {
             return {}
@@ -130,8 +142,11 @@ export function useMinterVaults(address?: string): MinterVaultsData {
             }
         }
 
+        if (dataByCType.HAIAEROV2 && borrowerSnapshot) {
+            dataByCType.HAIAEROV2.borrowerSnapshot = borrowerSnapshot
+        }
         return dataByCType
-    }, [vaultsData, allSafesData, address])
+    }, [vaultsData, allSafesData, address, borrowerSnapshot])
 
     return {
         loading: vaultsLoading || allSafesLoading,

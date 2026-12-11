@@ -1,4 +1,5 @@
 import type { BigNumber } from 'ethers'
+import type { BorrowerSnapshot } from '~/services/rewards/haiAeroBorrowers'
 
 /** All APR values in the APR provider are normalized to decimal: 0.05 means 5% */
 export type DecimalAPR = number
@@ -104,10 +105,12 @@ export interface PriceMap {
 export interface CollateralTypeData {
     id: string
     debtAmount: string
+    accumulatedRate?: string
     currentPrice?: { value: string }
 }
 
 export interface MinterVaultData {
+    borrowerSnapshot?: BorrowerSnapshot
     userDebtMapping: Record<string, string>
     totalMinted: string
 }
@@ -145,7 +148,6 @@ export interface CurveLpInput extends LpPoolInput {
 }
 
 export interface VelodromeLpInput extends LpPoolInput {
-    tradingFeeApr: number
     haiRewardsApr: number
     poolTvlUsd: number // full pool TVL (all LP holders), NOT just staked portion
 }

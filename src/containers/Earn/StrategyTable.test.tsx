@@ -33,7 +33,6 @@ describe('Earn campaign table', () => {
             strategyType: 'stake',
             actionUnavailable: undefined,
             earnLink: HAI_AERO_LP_STAKE_PATH,
-            showBoostRange: true,
             lpStake: { total: 2, user: 0.25 },
         }
         render(
@@ -51,11 +50,39 @@ describe('Earn campaign table', () => {
         )
         expect(screen.getAllByText('50 KITE/day from Dec 10 UTC')).toHaveLength(2)
         expect(screen.getByText('Vault unavailable')).toBeTruthy()
-        expect(screen.getByText('1–2×')).toBeTruthy()
+        expect(screen.queryByText('1–2×')).toBeNull()
         expect(screen.getByText('0.25 LP')).toBeTruthy()
         expect(screen.getByText('2 LP')).toBeTruthy()
-        expect(screen.getAllByText('—')).toHaveLength(2)
+        expect(screen.getAllByText('—')).toHaveLength(4)
         expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([HAI_AERO_LP_STAKE_PATH])
         expect(screen.getByRole('status').textContent).toContain('Loading other markets')
+    })
+    it('displays the wallet boost and both APRs when the pool rate is also available', () => {
+        const borrower: Strategy = {
+            pair: ['HAIAEROV2'],
+            strategyType: 'borrow',
+            rewards: [{ token: 'KITE', emission: 50 }],
+            tvl: '245.60',
+            userPosition: '245.60',
+            apr: 32.672,
+            poolApr: 32.672,
+            boostAPR: { baseAPR: 1633.6, myBoost: 2, myBoostedAPR: 3267.2 },
+        }
+        render(
+            <MemoryRouter>
+                <ThemeProvider theme={darkTheme}>
+                    <StrategyTable
+                        rows={[borrower]}
+                        headers={['Asset', 'Strategy', 'TVP', 'Position', 'Boost', 'APR'].map((label) => ({ label }))}
+                        sorting={{ key: 'TVP', dir: 'desc' }}
+                        setSorting={vi.fn()}
+                    />
+                </ThemeProvider>
+            </MemoryRouter>
+        )
+        expect(screen.getByText('2x')).toBeTruthy()
+        expect(screen.getByText('1,633.6%')).toBeTruthy()
+        expect(screen.getByText('3,267.2%')).toBeTruthy()
+        expect(screen.queryByText(/pool APR$/)).toBeNull()
     })
 })

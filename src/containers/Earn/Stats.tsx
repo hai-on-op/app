@@ -101,7 +101,7 @@ export function EarnStats() {
             header: totalBoostablePosition > 0 ? netBoostFormatted : '—',
             label: 'My Net HAI Boost',
             badge: totalBoostablePosition > 0 ? 'BOOST' : undefined,
-            tooltip: 'Your current boost multiplier based on your staked KITE.',
+            tooltip: 'Average of your position boosts, weighted by the USD value included in your rewards APR.',
         },
         {
             header: totalBoostablePosition > 0 ? formattedAPR : '—',

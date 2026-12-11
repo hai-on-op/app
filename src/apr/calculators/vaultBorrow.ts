@@ -1,16 +1,19 @@
 import type { AprComponent, BoostData } from '../types'
+import type { BorrowerSnapshot } from '~/services/rewards/haiAeroBorrowers'
 import { calculateVaultBoost } from './boost'
 
 interface VaultBorrowInput {
     collateralId: string
     userDebtMapping: Record<string, string> // address -> debt amount
     totalMinted: string
+    accumulatedRate?: string
     dailyKiteReward: number
     kitePrice: number
     haiPrice: number
     usersStakingData: Record<string, { stakedBalance: string | number }>
     totalKiteStaked: number
     userAddress?: string
+    borrowerSnapshot?: BorrowerSnapshot
     userPositionDebt: number // user's total debt for this collateral in HAI
 }
 
@@ -20,11 +23,59 @@ interface VaultBorrowResult {
     boost: BoostData | null
     tvl: number
     userPosition: number
+    totalDebt: number
+    walletDebt: number
 }
 
 export function getBorrowPoolApr(dailyKite: number, kiteUsd: number, debt: number, haiUsd: number): number | undefined {
     if (![dailyKite, kiteUsd, debt, haiUsd].every((n) => Number.isFinite(n) && n > 0)) return undefined
     return (dailyKite * kiteUsd * 365) / (debt * haiUsd)
+}
+
+/** Annualized snapshot estimate for the fixed KITE budget shared by v2 borrowers. */
+export function getHaiAeroBorrowApr(
+    snapshot: BorrowerSnapshot | undefined,
+    dailyKite: number,
+    kiteUsd: number,
+    haiUsd: number,
+    walletAddress?: string,
+    walletDebt?: number
+): { baseApr: number; boost: BoostData | null } | undefined {
+    if (
+        !snapshot ||
+        ![snapshot.totalDebt, dailyKite, kiteUsd, haiUsd].every((value) => Number.isFinite(value) && value > 0)
+    )
+        return undefined
+    const { totalDebt, walletDebts } = snapshot
+    const debts = Object.values(walletDebts)
+    if (debts.some((debt) => !Number.isFinite(debt) || debt <= 0)) return undefined
+    const sum = debts.reduce((total, debt) => total + debt, 0)
+    // Principal and ownership have already been reconciled exactly on chain.
+    // Allow only number conversion and summation rounding in this display layer.
+    const close = (a: number, b: number) =>
+        Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-10 * Math.max(a, b)
+    if (!close(sum, totalDebt)) return undefined
+    const weight = (debt: number) => debt * (1 + debt / totalDebt)
+    const weightedValue = debts.reduce((total, debt) => total + weight(debt), 0) * haiUsd
+    const baseApr = (dailyKite * 365 * kiteUsd) / weightedValue
+    if (!Number.isFinite(baseApr) || !Number.isFinite(weightedValue)) return undefined
+    const debt = walletAddress ? walletDebts[walletAddress.toLowerCase()] : undefined
+    if (!debt || (walletDebt !== undefined && !close(debt, walletDebt))) return { baseApr, boost: null }
+    const myBoost = 1 + debt / totalDebt
+    const myValueParticipating = debt * haiUsd
+    const myBoostedValueParticipating = myValueParticipating * myBoost
+    return {
+        baseApr,
+        boost: {
+            baseApr,
+            boostedApr: baseApr * myBoost,
+            myBoost,
+            totalBoostedValueParticipating: weightedValue,
+            myValueParticipating,
+            myBoostedValueParticipating,
+            myBoostedShare: myBoostedValueParticipating / weightedValue,
+        },
+    }
 }
 
 /**
@@ -55,15 +106,31 @@ export function calculateVaultBorrowApr(input: VaultBorrowInput): VaultBorrowRes
     const debt = Number(totalMinted)
     const tvl = debt * haiPrice
     if (collateralId === 'HAIAEROV2') {
-        // The distributor resolves proxy owners and excludes ineligible debt at its snapshot.
-        // The public aggregate supports a pool estimate, but cannot identify a wallet's reward weight.
-        const baseApr = getBorrowPoolApr(dailyKiteReward, kitePrice, debt, haiPrice) ?? 0
+        const snapshot = input.borrowerSnapshot
+        const rate = Number(input.accumulatedRate)
+        const accruedRate = Number.isFinite(rate) && rate > 0 ? rate : 0
+        const totalDebt = snapshot?.totalDebt ?? debt * accruedRate
+        const walletDebt =
+            snapshot && userAddress
+                ? snapshot.walletDebts[userAddress.toLowerCase()] ?? 0
+                : userPositionDebt * accruedRate
+        const estimate = getHaiAeroBorrowApr(snapshot, dailyKiteReward, kitePrice, haiPrice, userAddress)
+        const baseApr = estimate?.baseApr ?? getBorrowPoolApr(dailyKiteReward, kitePrice, totalDebt, haiPrice) ?? 0
         return {
             baseApr,
-            components: [{ source: 'kite-incentives', apr: baseApr, boosted: false, label: 'Pool KITE incentives' }],
-            boost: null,
-            tvl,
-            userPosition: userPositionDebt * haiPrice,
+            components: [
+                {
+                    source: 'kite-incentives',
+                    apr: baseApr,
+                    boosted: !!estimate,
+                    label: estimate ? 'KITE incentives' : 'Pool KITE incentives',
+                },
+            ],
+            boost: estimate?.boost ?? null,
+            tvl: totalDebt * haiPrice,
+            userPosition: walletDebt * haiPrice,
+            totalDebt,
+            walletDebt,
         }
     }
 
@@ -131,5 +198,7 @@ export function calculateVaultBorrowApr(input: VaultBorrowInput): VaultBorrowRes
         },
         tvl,
         userPosition: userPositionDebt * haiPrice,
+        totalDebt: debt,
+        walletDebt: userPositionDebt,
     }
 }

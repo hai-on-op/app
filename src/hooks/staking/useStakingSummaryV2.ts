@@ -49,7 +49,7 @@ export type StakingSummaryDataV2 = {
         incentivesAprFormatted: string
         netApr: number
         netAprFormatted: string
-        underlyingLabel?: string // "Underlying LP APY" for Curve, "Trading Fees APR" for Velodrome
+        underlyingLabel?: string
         // Boost-related fields for LP pools
         boost: number // The user's boost multiplier (1x to 2x)
         boostFormatted: string
@@ -226,7 +226,6 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
     )
 
     // APR breakdown for LP pools (used in tooltip)
-    // For Velodrome pools, underlyingLabel is "Trading Fees APR" and haiRewardsApr is separate
     const boostedIncentivesAprFormatted =
         formatNumberWithStyle(boostedIncentivesApr * 100, { minDecimals: 2, maxDecimals: 2 }) + '%'
     const aprBreakdown = useMemo(
@@ -241,7 +240,7 @@ export function useStakingSummaryV2(address?: Address, config?: StakingConfig): 
                       incentivesAprFormatted: lpApr.formatted.incentives,
                       netApr: lpApr.netApr,
                       netAprFormatted: lpApr.formatted.net,
-                      underlyingLabel: lpApr.underlyingLabel, // "Underlying LP APY" for Curve, "Trading Fees APR" for Velodrome
+                      underlyingLabel: lpApr.underlyingLabel,
                       // Boost-related fields
                       boost: lpBoost,
                       boostFormatted: formatNumberWithStyle(lpBoost, { minDecimals: 2, maxDecimals: 2 }) + 'x',
