@@ -2,7 +2,6 @@ import type { AprComponent, BoostData } from '../types'
 import { calculateLPBoost } from './boost'
 
 interface VelodromeLpStakingInput {
-    tradingFeeApr: number // decimal
     haiRewardsApr: number // decimal, pre-computed with reward share
     dailyKiteReward: number
     kitePrice: number
@@ -25,17 +24,15 @@ interface VelodromeLpStakingResult {
  * haiVELO/VELO Velodrome LP Staking APR.
  *
  * Components:
- *   underlying  = trading fee APR (from pool data)
  *   haiRewards  = shared HAI rewards APR (LP's proportional share)
  *   incentives  = KITE incentives APR
- *   net = underlying + haiRewards + incentives
+ *   net = haiRewards + incentives
  *
  * Boost applies ONLY to KITE incentives:
- *   boostedNet = underlying + haiRewards + (incentives * lpBoost)
+ *   boostedNet = haiRewards + (incentives * lpBoost)
  */
 export function calculateVelodromeLpStakingApr(input: VelodromeLpStakingInput): VelodromeLpStakingResult {
     const {
-        tradingFeeApr,
         haiRewardsApr,
         dailyKiteReward,
         kitePrice,
@@ -52,7 +49,7 @@ export function calculateVelodromeLpStakingApr(input: VelodromeLpStakingInput): 
     const incentivesApr =
         totalStakedValueUsd > 0 && kitePrice > 0 ? (dailyKiteReward * kitePrice * 365) / totalStakedValueUsd : 0
 
-    const netApr = tradingFeeApr + haiRewardsApr + incentivesApr
+    const netApr = haiRewardsApr + incentivesApr
 
     // Boost
     const boostResult =
@@ -67,17 +64,11 @@ export function calculateVelodromeLpStakingApr(input: VelodromeLpStakingInput): 
     const myBoost = boostResult.lpBoost ?? 1
 
     const boostedIncentivesApr = incentivesApr * myBoost
-    const boostedNetApr = tradingFeeApr + haiRewardsApr + boostedIncentivesApr
+    const boostedNetApr = haiRewardsApr + boostedIncentivesApr
 
     return {
         baseApr: netApr,
         components: [
-            {
-                source: 'trading-fees',
-                apr: tradingFeeApr,
-                boosted: false,
-                label: 'Trading Fees',
-            },
             {
                 source: 'hai-rewards',
                 apr: haiRewardsApr,

@@ -14,7 +14,6 @@ import {
     calculateHaiRewardShare,
     calculateHaiRewardsApr,
     calculateKiteIncentivesApr as calculateVeloKiteApr,
-    calculateTradingFeeApr,
 } from '~/services/velodromePoolApr'
 import { useWeeklyHaiRewardForHaiVelo } from '~/apr/queries/useWeeklyHaiReward'
 import type { StakingConfig } from '~/types/stakingConfig'
@@ -24,7 +23,7 @@ import { getStakingRewards } from '~/utils/rewards'
 
 export type LpStakingAprResult = {
     loading: boolean
-    underlyingApr: number // Curve pool vAPY or trading fees APR as decimal (e.g., 0.05 for 5%)
+    underlyingApr: number // Curve pool vAPY as a decimal
     haiRewardsApr: number // HAI rewards APR for Velodrome pools (shared with haiVELO depositors)
     incentivesApr: number // KITE rewards APR as decimal
     netApr: number // Combined total as decimal
@@ -35,7 +34,7 @@ export type LpStakingAprResult = {
         net: string
     }
     // Label for the underlying APR (varies by pool type)
-    underlyingLabel: string
+    underlyingLabel?: string
     // Debug values for logging
     debug: {
         lpPriceUsd: number
@@ -139,7 +138,7 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
                 incentives: '0%',
                 net: '0%',
             },
-            underlyingLabel: isCurveLp ? 'Underlying LP APY' : 'Trading Fees APR',
+            underlyingLabel: isCurveLp ? 'Underlying LP APY' : undefined,
             debug: {
                 lpPriceUsd: 0,
                 totalStakedLp: 0,
@@ -195,18 +194,8 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
         // Handle Velodrome LP pools (haiVELO/VELO)
         if (isVelodromeLp && velodromePool && weeklyHaiReward !== undefined) {
             const lpPriceUsd = velodromeLpValue?.lpPriceUsd ?? 0
-            const poolTvlUsd = velodromeLpValue?.tvlUsd ?? 0
             const totalStakedValueUsd = totalStakedLp * lpPriceUsd
             const haiVeloDepositTvlUsd = haiVeloStats.combined.tvlUsd
-
-            // Calculate trading fee APR (underlying LP yield)
-            const { tradingFeeApr: underlyingApr } = calculateTradingFeeApr({
-                token0Fees: velodromePool.token0_fees,
-                token1Fees: velodromePool.token1_fees,
-                poolTvlUsd,
-                veloPrice,
-                decimals: velodromePool.decimals,
-            })
 
             // Calculate HAI reward share
             const { lpShare } = calculateHaiRewardShare({
@@ -229,21 +218,21 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
                 totalStakedValueUsd,
             })
 
-            const netApr = underlyingApr + haiRewardsApr + incentivesApr
+            // The manager holds the LP tokens. It does not claim or forward pool trading fees to stakers.
+            const netApr = haiRewardsApr + incentivesApr
 
             return {
                 loading: false,
-                underlyingApr,
+                underlyingApr: 0,
                 haiRewardsApr,
                 incentivesApr,
                 netApr,
                 formatted: {
-                    underlying: formatNumberWithStyle(underlyingApr * 100, { minDecimals: 2, maxDecimals: 2 }) + '%',
+                    underlying: '—',
                     haiRewards: formatNumberWithStyle(haiRewardsApr * 100, { minDecimals: 2, maxDecimals: 2 }) + '%',
                     incentives: formatNumberWithStyle(incentivesApr * 100, { minDecimals: 2, maxDecimals: 2 }) + '%',
                     net: formatNumberWithStyle(netApr * 100, { minDecimals: 2, maxDecimals: 2 }) + '%',
                 },
-                underlyingLabel: 'Trading Fees APR',
                 debug: { lpPriceUsd, totalStakedLp, totalStakedValueUsd, dailyKiteReward, kitePrice },
             }
         }
@@ -263,7 +252,6 @@ export function useLpStakingApr(config?: StakingConfig): LpStakingAprResult {
         velodromeLpValue,
         haiVeloStats.combined.tvlUsd,
         weeklyHaiReward,
-        veloPrice,
         velodromePool,
     ])
 

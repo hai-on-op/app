@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { formatUnits } from 'ethers/lib/utils'
-import { getBorrowPoolApr } from '~/apr/calculators/vaultBorrow'
+import { getBorrowPoolApr, getHaiAeroBorrowApr } from '~/apr/calculators/vaultBorrow'
 import type { SortableHeader, Sorting } from '~/types'
 
 import { arrayToSorted, stringsExistAndAreEqual, tokenAssets } from '~/utils'
@@ -20,6 +20,7 @@ import { utils } from 'ethers'
 import { getPoolRewards, getVaultRewards } from '~/services/rewards/rewardCatalog'
 import { AERO_LP_KITE_PER_DAY, AERO_REWARDS_START_TIME, getStakingRewards } from '~/utils/rewards'
 import { useAeroRewardsActive } from './useAeroRewardsActive'
+import { useEarnLpBoosts } from './staking/useEarnLpBoosts'
 import { useHaiAeroLpPosition } from './staking/useHaiAeroLpPosition'
 import { HAI_AERO_LP_STAKE_PATH } from '~/staking/configs/haiAeroAeroLp'
 import { useAccount } from 'wagmi'
@@ -62,15 +63,15 @@ const sortableHeaders: SortableHeader[] = [
     { label: 'Strategy' },
     {
         label: 'TVP',
-        tooltip: `Total participating value. Base LP stakes are shown in LP tokens.`,
+        tooltip: `Total participating value. Unpriced Base LP stakes are shown in LP tokens.`,
     },
     {
         label: 'Position',
-        tooltip: `Your participating value. Base LP stakes are shown in LP tokens.`,
+        tooltip: `Your participating value. Unpriced Base LP stakes are shown in LP tokens.`,
     },
     {
         label: 'Boost',
-        tooltip: `The haiAERO v2 borrowing boost depends on your share of eligible debt. LP staking boosts depend on your share of staked KITE and LP tokens.`,
+        tooltip: `Your current reward weight. For haiAERO v2 borrowing it depends on your share of eligible debt. For LP staking it depends on your shares of staked KITE and staked LP.`,
     },
     {
         label: 'APR',
@@ -103,12 +104,16 @@ export function useEarnStrategies() {
     } = useEarnData()
 
     // === Get vault boost data from useBoost ===
-    const { individualVaultBoosts, loading: boostLoading, netBoostValue } = useBoost()
+    const { individualVaultBoosts, loading: boostLoading } = useBoost()
 
     // === Get incentives data for rewards calculation ===
     const { incentivesData } = useClaims()
     const { isOpenableCollateral } = useAnalytics()
     const { prices: veloPrices } = useVelodromePrices()
+    const lpBoosts = useEarnLpBoosts(address, {
+        kitePriceUsd: Number(veloPrices?.KITE?.raw),
+        dailyKite: aeroRewardsActive ? AERO_LP_KITE_PER_DAY : 0,
+    })
     const {
         vaultModel: { liquidationData },
     } = useStoreState((state) => state)
@@ -164,7 +169,7 @@ export function useEarnStrategies() {
         const markets = campaigns.filter(({ id }) => id !== 'HAIAEROV2')
         const haiPrice = Number(haiMarketPriceUsd || 1)
 
-        return [...markets, v2 || { id: 'HAIAEROV2', debtAmount: '0' }].map((cType) => {
+        return [...markets, v2 || { id: 'HAIAEROV2', debtAmount: '0', accumulatedRate: '0' }].map((cType) => {
             const isAeroV2 = cType.id === 'HAIAEROV2'
             const assets = tokenAssets[cType.id]
             const cTypeUserPosition = userPositionByCollateral[cType.id.toLowerCase()]
@@ -204,22 +209,46 @@ export function useEarnStrategies() {
                     strategy.actionUnavailable = 'Vault unavailable'
                     strategy.earnLink = undefined
                 }
-                strategy.showBoostRange = true
-                strategy.boostAPR = undefined
-                strategy.boostEligible = false
-                strategy.poolApr = getBorrowPoolApr(
-                    aeroRewardsActive ? rewards.KITE : 0,
-                    Number(veloPrices?.KITE?.raw),
-                    Number(cType.debtAmount),
-                    haiMarketPriceUsd
-                )
-                strategy.aprUnavailable = strategy.poolApr === undefined
-                strategy.apr = (strategy.poolApr ?? 0) * 100
+                const snapshot = minterVaultsData?.HAIAEROV2?.borrowerSnapshot
+                const dailyKite = aeroRewardsActive ? rewards.KITE : 0
+                const kiteUsd = Number(veloPrices?.KITE?.raw)
+                const debt = snapshot?.totalDebt ?? Number(cType.debtAmount) * Number(cType.accumulatedRate)
+                const personal = getHaiAeroBorrowApr(
+                    snapshot,
+                    dailyKite,
+                    kiteUsd,
+                    haiMarketPriceUsd,
+                    address,
+                    cTypeUserPosition
+                )?.boost
+                strategy.tvl = (debt || 0) * haiMarketPriceUsd
+                strategy.userPosition = address
+                    ? (snapshot ? snapshot.walletDebts[address.toLowerCase()] ?? 0 : cTypeUserPosition ?? 0) *
+                      haiMarketPriceUsd
+                    : 0
+                strategy.boostAPR = personal
+                    ? {
+                          baseAPR: personal.baseApr * 100,
+                          myBoostedAPR: personal.boostedApr * 100,
+                          myBoost: personal.myBoost,
+                      }
+                    : undefined
+                strategy.boostEligible = !!personal
+                strategy.poolApr = getBorrowPoolApr(dailyKite, kiteUsd, debt, haiMarketPriceUsd)
+                strategy.aprLabel = 'pool APR on borrowed HAI'
+                strategy.aprUnavailable = !personal && strategy.poolApr === undefined
+                strategy.apr = strategy.poolApr ?? 0
+                if (strategy.userPosition > 0) {
+                    strategy.actionUnavailable = undefined
+                    strategy.earnLink = '/vaults?tab=user'
+                }
             }
             return strategy
         })
     }, [
         collateralTypesData,
+        minterVaultsData,
+        address,
         haiMarketPriceUsd,
         userPositionByCollateral,
         individualVaultBoosts,
@@ -228,28 +257,40 @@ export function useEarnStrategies() {
         isOpenableCollateral,
     ])
 
-    const aeroLp = useMemo(
-        (): BaseStrategy => ({
+    const aeroLp = useMemo((): BaseStrategy => {
+        const { tvlUsd, userPositionUsd, poolApr, baseApr, personalApr } = lpBoosts.haiAeroLp
+        const boost = aeroRewardsActive ? lpBoosts.haiAero : undefined
+        const boostAPR =
+            boost !== undefined && baseApr !== undefined && personalApr !== undefined
+                ? { baseAPR: baseApr * 100, myBoostedAPR: personalApr * 100, myBoost: boost }
+                : undefined
+        const principal = aeroLpPosition?.rewardStake
+        return {
             ...createSpecialStrategy({
                 pair: ['HAIAEROV2', 'AERO'],
                 strategyType: 'stake',
-                tvl: 0,
-                userPosition: 0,
-                apr: 0,
+                tvl: tvlUsd ?? 0,
+                userPosition: userPositionUsd ?? 0,
+                apr: poolApr ?? 0,
+                boostAPR,
+                boostEligible: !!boostAPR,
                 earnLink: HAI_AERO_LP_STAKE_PATH,
                 rewards: [{ token: 'KITE', emission: AERO_LP_KITE_PER_DAY }],
             }),
             label: 'haiAERO v2/AERO',
-            showBoostRange: true,
+            walletBoost: boost,
+            poolApr: aeroRewardsActive ? poolApr : undefined,
             startsAt: aeroRewardsActive ? undefined : AERO_REWARDS_START_TIME,
-            aprUnavailable: true,
-            lpStake: aeroLpPosition && {
-                total: Number(formatUnits(aeroLpPosition.totalStaked, 18)),
-                user: address ? Number(formatUnits(aeroLpPosition.staked, 18)) : undefined,
-            },
-        }),
-        [aeroLpPosition, aeroRewardsActive, address]
-    )
+            aprUnavailable: !aeroRewardsActive || (!boostAPR && poolApr === undefined),
+            lpStake:
+                (tvlUsd === undefined || principal?.total === BigInt(0)) && principal
+                    ? {
+                          total: Number(formatUnits(principal.total, 18)),
+                          user: address ? Number(formatUnits(principal.user, 18)) : undefined,
+                      }
+                    : undefined,
+        }
+    }, [aeroLpPosition, aeroRewardsActive, address, lpBoosts.haiAero, lpBoosts.haiAeroLp])
 
     const calculateSpecialStrategies = useCallback((): BaseStrategy[] => {
         // Safe fallback if strategy data is missing
@@ -370,13 +411,12 @@ export function useEarnStrategies() {
                 }),
                 poolApr: aeroRewardsActive ? haiBoldPoolApr : undefined,
                 aprUnavailable: aeroRewardsActive && haiBoldPoolApr === undefined,
-                showBoostRange: aeroRewardsActive,
             },
             {
                 ...createSpecialStrategy({
                     pair: ['HAIVELO', 'VELO'],
                     tvl: haiVeloVeloLpTvl,
-                    apr: aeroRewardsActive ? strategyData.haiVeloVeloLp?.tradingApr || 0 : haiVeloVeloLpApr,
+                    apr: aeroRewardsActive ? 0 : haiVeloVeloLpApr,
                     userPosition: haiVeloVeloLpUserPosition,
                     strategyType: 'stake',
                     boostAPR: !aeroRewardsActive ? (haiVeloVeloLpBoostApr as BoostAPRData) : undefined,
@@ -386,10 +426,8 @@ export function useEarnStrategies() {
                         ({ emission }) => emission > 0
                     ),
                 }),
-                aprUnavailable:
-                    aeroRewardsActive && (strategyData.haiVeloVeloLp?.loading !== false || !(haiVeloVeloLpTvl > 0)),
-                aprLabel: aeroRewardsActive ? 'trading fees' : undefined,
-                showBoostRange: aeroRewardsActive && haiVeloFunded,
+                aprUnavailable: aeroRewardsActive,
+                actionLabel: aeroRewardsActive ? (haiVeloVeloLpUserPosition > 0 ? 'Manage' : 'View') : undefined,
                 rewardTokens: [
                     ...(haiVeloFunded ? ['HAI' as const] : []),
                     ...(!aeroRewardsActive ? ['KITE' as const] : []),
@@ -502,8 +540,17 @@ export function useEarnStrategies() {
     // as they are now handled by useBoost hook
 
     const strategies = useMemo(
-        () => [...vaultStrategies, ...specialStrategies, ...veloStrategies, aeroLp],
-        [vaultStrategies, specialStrategies, veloStrategies, aeroLp]
+        () => [
+            ...vaultStrategies,
+            ...specialStrategies.map((row) =>
+                aeroRewardsActive && row.earnLink === '/stake/hai-bold-curve-lp'
+                    ? { ...row, walletBoost: lpBoosts.haiBold }
+                    : row
+            ),
+            ...veloStrategies,
+            aeroLp,
+        ],
+        [vaultStrategies, specialStrategies, veloStrategies, aeroLp, aeroRewardsActive, lpBoosts.haiBold]
     )
 
     const filteredRows = useMemo(
@@ -596,7 +643,9 @@ export function useEarnStrategies() {
                 })
             case 'Boost':
                 return arrayToSorted(filteredRows, {
-                    getProperty: (row: any) => row.boostAPR?.myBoost || 1,
+                    getProperty: (row) =>
+                        row.walletBoost ?? (Number(row.userPosition) > 0 ? row.boostAPR?.myBoost : undefined),
+                    checkValueExists: true,
                     dir: sorting.dir,
                     type: 'numerical',
                 })
@@ -605,8 +654,8 @@ export function useEarnStrategies() {
                 const unpriced = filteredRows.filter((row) => row.aprUnavailable)
                 return arrayToSorted(priced, {
                     getProperty: (row) => {
+                        if (row.boostAPR) return row.boostAPR.myBoostedAPR
                         if (row.poolApr !== undefined) return row.poolApr * 100
-                        if (row.aprLabel) return Number(row.apr) * 100
                         return normalizeAPRValue(getBestAPRValue(row), row.strategyType)
                     },
                     dir: sorting.dir,
@@ -637,7 +686,7 @@ export function useEarnStrategies() {
             averageWeightedBoostedAPR: weighted.boostedAPR,
         },
         averageWeightedBoost: weighted.boost,
-        netBoostValue,
+        netBoostValue: weighted.boost,
         totalBoostablePosition: totalPosition,
         totalRewardsValue: rewardsSummary.totalRewardsValue,
         rewardTokens: rewardsSummary.rewardTokens,

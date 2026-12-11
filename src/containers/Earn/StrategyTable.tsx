@@ -109,7 +109,7 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                     aprLabel,
                     aprUnavailable,
                     poolApr,
-                    showBoostRange,
+                    walletBoost,
                     lpStake,
                     rewardTokens,
                     rewards,
@@ -132,6 +132,7 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                             : strategyType === 'stake'
                             ? ['HAI', 'KITE', 'OP']
                             : ['HAI'])
+                    const boost = walletBoost ?? (Number(userPosition) > 0 ? boostAPR?.myBoost : undefined)
                     const start =
                         startsAt &&
                         new Date(startsAt).toLocaleDateString('en-US', {
@@ -237,23 +238,15 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                                     content: (
                                         <Flex $width="100%" $justify="flex-start" $align="center" $gap={12}>
                                             <Text $fontWeight={700}>
-                                                {showBoostRange
-                                                    ? '1–2×'
-                                                    : !aprUnavailable && !!boostAPR && boostAPR.myBoost > 0
-                                                    ? formatNumberWithStyle(boostAPR.myBoost, {
-                                                          maxDecimals: 2,
-                                                          suffixed: false,
-                                                      }) + 'x'
-                                                    : '-'}
+                                                {boost && boost > 0
+                                                    ? formatNumberWithStyle(boost, { maxDecimals: 2 }) + 'x'
+                                                    : '—'}
                                             </Text>
-                                            {!aprUnavailable &&
-                                                !showBoostRange &&
-                                                !!boostAPR &&
-                                                boostAPR.myBoost > 0 && (
-                                                    <BadgeWrapper>
-                                                        <Badge>BOOST</Badge>
-                                                    </BadgeWrapper>
-                                                )}
+                                            {boost !== undefined && boost > 0 && (
+                                                <BadgeWrapper>
+                                                    <Badge>BOOST</Badge>
+                                                </BadgeWrapper>
+                                            )}
                                         </Flex>
                                     ),
                                 },
@@ -265,45 +258,39 @@ export function StrategyTable({ headers, rows, loading, error, sorting, setSorti
                                             >
                                                 {aprUnavailable ? (
                                                     <Text>—</Text>
+                                                ) : !!boostAPR && boostAPR.myBoost ? (
+                                                    boostAPR.baseAPR === boostAPR.myBoostedAPR ? (
+                                                        <Text $fontWeight={700}>
+                                                            {formatNumberWithStyle(boostAPR.baseAPR / 100, {
+                                                                style: 'percent',
+                                                                maxDecimals: 1,
+                                                            })}
+                                                        </Text>
+                                                    ) : (
+                                                        <StyledRewardsAPYContainer>
+                                                            <StyledRewardsAPY title="Estimated APR at 1× reward weight">
+                                                                {formatNumberWithStyle(boostAPR.baseAPR / 100, {
+                                                                    style: 'percent',
+                                                                    maxDecimals: 1,
+                                                                })}
+                                                            </StyledRewardsAPY>
+                                                            <StyledRewardsAPYWithBoost title="Estimated APR at your wallet’s reward weight">
+                                                                {' '}
+                                                                {formatNumberWithStyle(boostAPR.myBoostedAPR / 100, {
+                                                                    style: 'percent',
+                                                                    maxDecimals: 1,
+                                                                })}
+                                                            </StyledRewardsAPYWithBoost>
+                                                        </StyledRewardsAPYContainer>
+                                                    )
                                                 ) : poolApr !== undefined ? (
                                                     <Text $fontWeight={700}>
                                                         {formatNumberWithStyle(poolApr, {
                                                             style: 'percent',
                                                             maxDecimals: 1,
                                                         })}{' '}
-                                                        pool APR
+                                                        {aprLabel || 'pool APR'}
                                                     </Text>
-                                                ) : !!boostAPR && boostAPR.myBoost ? (
-                                                    boostAPR.baseAPR === boostAPR.myBoostedAPR ? (
-                                                        <Text $fontWeight={700}>
-                                                            {formatNumberWithStyle(boostAPR.baseAPR / 100, {
-                                                                style: 'percent',
-                                                                scalingFactor: 100,
-                                                                maxDecimals: 1,
-                                                                suffixed: true,
-                                                            })}
-                                                        </Text>
-                                                    ) : (
-                                                        <StyledRewardsAPYContainer>
-                                                            <StyledRewardsAPY>
-                                                                {formatNumberWithStyle(boostAPR.baseAPR / 100, {
-                                                                    style: 'percent',
-                                                                    scalingFactor: 100,
-                                                                    maxDecimals: 1,
-                                                                    suffixed: true,
-                                                                })}
-                                                            </StyledRewardsAPY>
-                                                            <StyledRewardsAPYWithBoost>
-                                                                {' '}
-                                                                {formatNumberWithStyle(boostAPR.myBoostedAPR / 100, {
-                                                                    style: 'percent',
-                                                                    scalingFactor: 100,
-                                                                    maxDecimals: 1,
-                                                                    suffixed: true,
-                                                                })}
-                                                            </StyledRewardsAPYWithBoost>
-                                                        </StyledRewardsAPYContainer>
-                                                    )
                                                 ) : (
                                                     <Text $fontWeight={700}>
                                                         {formatNumberWithStyle(apr, {
@@ -458,8 +445,9 @@ function EarnEmissionTooltip({ rewards, earnPlatform, earnLink, strategyType, pa
         return (
             <Flex $width="200px">
                 <Text>
-                    The pool APR annualizes KITE rewards across all haiAERO v2 debt on Optimism. Each eligible wallet’s
-                    reward weight is its debt multiplied by one plus its share of eligible debt.
+                    Annualized KITE rewards per dollar of borrowed HAI, before borrowing fees. The daily budget is
+                    shared across eligible borrowers. A borrower’s reward weight increases with their share of the total
+                    debt.
                 </Text>
             </Flex>
         )

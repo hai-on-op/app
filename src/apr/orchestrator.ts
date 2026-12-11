@@ -49,9 +49,6 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
     const haiVeloDailyHaiReward = inputs.weeklyHaiRewardForHaiVelo / 7
     const haiAeroDailyHaiReward = inputs.weeklyHaiRewardForHaiAero / 7
 
-    // Trading fee APR and HAI rewards APR come pre-computed from useLpStakingApr
-    // (the same hook the Earn page uses). No need to recalculate here.
-    const velodromeLpTradingFeeApr = inputs.haiVeloVeloLp.tradingFeeApr
     const velodromeLpHaiRewardsApr = inputs.haiVeloVeloLp.haiRewardsApr
 
     // ==================== PHASE 3: APR + TOKEN DETAILS ====================
@@ -240,14 +237,13 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
         if (!vaultData) continue
 
         const rewards = inputs.vaultRewards[cType.id] || { KITE: 0, OP: 0 }
-        const userPositionDebt = inputs.userAddress
-            ? Number(vaultData.userDebtMapping[inputs.userAddress.toLowerCase()] || 0)
-            : 0
-        const totalMinted = parseFloat(vaultData.totalMinted || '0')
+        const userPositionDebt = userAmountFromMapping(vaultData.userDebtMapping, inputs.userAddress)
 
         const vaultWithStaking = calculateVaultBorrowApr({
             collateralId: cType.id,
             userDebtMapping: vaultData.userDebtMapping,
+            borrowerSnapshot: vaultData.borrowerSnapshot,
+            accumulatedRate: cType.accumulatedRate,
             totalMinted: vaultData.totalMinted,
             dailyKiteReward: rewards.KITE || 0,
             kitePrice: prices.kite,
@@ -305,11 +301,11 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
             positionTokens: [
                 {
                     symbol: 'HAI (debt)',
-                    totalAmount: totalMinted,
-                    userAmount: userPositionDebt,
+                    totalAmount: vaultWithStaking.totalDebt,
+                    userAmount: vaultWithStaking.walletDebt,
                     priceUsd: prices.hai,
-                    totalValueUsd: totalMinted * prices.hai,
-                    userValueUsd: userPositionDebt * prices.hai,
+                    totalValueUsd: vaultWithStaking.tvl,
+                    userValueUsd: vaultWithStaking.userPosition,
                 },
             ],
             rewardTokens: vaultRewardTokens,
@@ -367,7 +363,6 @@ export function computeAllAprs(inputs: AprInputs): Record<string, StrategyAprRes
     // --- Strategy 7: haiVELO/VELO Velodrome LP Staking ---
     const lpDailyHaiReward = haiVeloDailyHaiReward * lpShare
     const veloLp = calculateVelodromeLpStakingApr({
-        tradingFeeApr: velodromeLpTradingFeeApr,
         haiRewardsApr: velodromeLpHaiRewardsApr,
         dailyKiteReward: inputs.haiVeloVeloLp.dailyKiteReward,
         kitePrice: prices.kite,

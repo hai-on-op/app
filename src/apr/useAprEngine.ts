@@ -257,7 +257,6 @@ export function useAprEngine(): AprContextValue {
                 totalStakedLp: Number(haiVeloVeloLpStats?.totalStaked || 0),
                 userStakedLp: Number(haiVeloVeloLpAccount?.stakedBalance || 0),
                 lpPriceUsd: haiVeloVeloLpPriceUsd || 0,
-                tradingFeeApr: haiVeloVeloLpAprData.underlyingApr, // from useLpStakingApr (same as Earn page)
                 haiRewardsApr: haiVeloVeloLpAprData.haiRewardsApr, // from useLpStakingApr (same as Earn page)
                 dailyKiteReward: haiVeloVeloRewards.KITE,
                 poolTvlUsd: haiVeloVeloPoolTvlUsd || 0,

@@ -1,4 +1,4 @@
-import type { BoostAPRData, EarnCampaignDisplay } from '~/types/system'
+import type { EarnBoostAPR, EarnCampaignDisplay } from '~/types/system'
 
 // Factory strategy interface - more flexible than the strict Strategy type
 interface BaseStrategy extends EarnCampaignDisplay {
@@ -8,7 +8,7 @@ interface BaseStrategy extends EarnCampaignDisplay {
     userPosition: number | string
     strategyType: 'borrow' | 'hold' | 'deposit' | 'stake' | 'farm'
     rewards?: Array<{ token: string; emission: number }>
-    boostAPR?: BoostAPRData
+    boostAPR?: EarnBoostAPR
     boostEligible?: boolean
     collateral?: string
     earnPlatform?: 'uniswap' | 'velodrome'
@@ -21,7 +21,7 @@ interface VaultStrategyParams {
     collateral: string
     rewards: Array<{ token: string; emission: number }>
     tvl: number
-    boostAPR: BoostAPRData
+    boostAPR: EarnBoostAPR
     userPosition: number
     earnLink: string
 }
@@ -32,7 +32,7 @@ interface SpecialStrategyParams {
     apr: number
     userPosition: number
     strategyType: 'hold' | 'deposit' | 'stake'
-    boostAPR?: BoostAPRData
+    boostAPR?: EarnBoostAPR
     boostEligible?: boolean
     earnLink?: string
     rewards?: Array<{ token: string; emission: number }>
