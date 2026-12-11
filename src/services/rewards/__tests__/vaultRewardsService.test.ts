@@ -6,8 +6,12 @@ describe('vaultRewardsService.getVaultSchedule', () => {
         expect(getVaultSchedule(collateral)).toEqual([])
     })
 
-    it('returns the configured haiAERO minting reward', () => {
-        expect(getVaultSchedule('HAIAERO')).toEqual([{ token: 'KITE', dailyAmount: 50 }])
+    it('transitions the borrowing incentive from legacy haiAERO to v2', () => {
+        const daily = [{ token: 'KITE', dailyAmount: 50 }]
+        expect(getVaultSchedule('HAIAERO', false)).toEqual(daily)
+        expect(getVaultSchedule('HAIAEROV2', false)).toEqual([])
+        expect(getVaultSchedule('HAIAERO', true)).toEqual([])
+        expect(getVaultSchedule('HAIAEROV2', true)).toEqual(daily)
     })
 })
 

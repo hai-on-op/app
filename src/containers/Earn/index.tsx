@@ -6,23 +6,17 @@ import { NavContainer } from '~/components/NavContainer'
 import { StrategyTable } from './StrategyTable'
 import { CheckboxButton } from '~/components/CheckboxButton'
 import { SortByDropdown } from '~/components/SortByDropdown'
-import { WrapperAdProps, WrapperAd } from '~/components/WrapperAd'
+import { WrapperAd } from '~/components/WrapperAd'
 import { useAccount } from 'wagmi'
 import { getErrorMessage, shouldHaltExecution } from '~/utils/errorHandling'
 
-const wrappers: WrapperAdProps[] = [
-    {
-        heading: 'KITE REWARDS',
-        status: 'NOW LIVE',
-        description: 'Earn KITE tokens daily by minting HAI.',
-        cta: 'Get HAI to Earn',
-        ctaLink: '/vaults',
-        tokenImages: ['KITE'],
-    },
-]
+import { HAI_AERO_LP_STAKE_PATH } from '~/staking/configs/haiAeroAeroLp'
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
+import { AERO_LP_KITE_PER_DAY, AERO_REWARDS_START_TIME } from '~/utils/rewards'
 
 export function Earn() {
     const { isConnected } = useAccount()
+    const aeroRewardsActive = useAeroRewardsActive()
     const { headers, rows, loading, error, sorting, setSorting, filterEmpty, setFilterEmpty } = useEarnContext()
 
     const isUpToMedium = useMediaQuery('upToMedium')
@@ -55,11 +49,20 @@ export function Earn() {
                 sorting={sorting}
                 setSorting={setSorting}
             />
-            <>
-                {wrappers.map((wrapper, i) => (
-                    <WrapperAd key={i} bgVariant={i} {...wrapper} />
-                ))}
-            </>
+            <WrapperAd
+                heading="haiAERO v2/AERO"
+                status={aeroRewardsActive ? 'NOW LIVE' : 'UPCOMING'}
+                description={
+                    aeroRewardsActive
+                        ? `Share ${AERO_LP_KITE_PER_DAY} KITE per day by staking LP tokens on Base.`
+                        : `Stake LP tokens on Base to share ${AERO_LP_KITE_PER_DAY} KITE per day from ${new Date(
+                              AERO_REWARDS_START_TIME
+                          ).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })} UTC.`
+                }
+                cta="Stake LP tokens"
+                ctaLink={HAI_AERO_LP_STAKE_PATH}
+                tokenImages={['KITE']}
+            />
         </NavContainer>
     )
 }

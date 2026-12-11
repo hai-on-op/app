@@ -16,6 +16,8 @@ import {
     uniClient,
     stringsExistAndAreEqual,
 } from '~/utils'
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
+import { getVaultRewardRates } from '~/utils/rewards'
 import { useStoreState } from '~/store'
 import { useVelodromePrices } from '~/providers/VelodromePriceProvider'
 import { useVelodrome, useVelodromePositions } from './useVelodrome'
@@ -35,6 +37,7 @@ const sortableHeaders: SortableHeader[] = [
 ]
 
 export function useEarnStrategies() {
+    const vaultRewards = getVaultRewardRates(useAeroRewardsActive())
     const {
         connectWalletModel: { tokensData },
         vaultModel: { list, liquidationData },
@@ -75,14 +78,14 @@ export function useEarnStrategies() {
         return (
             data?.collateralTypes
                 .filter((cType) =>
-                    Object.values(REWARDS.vaults[cType.id as keyof typeof REWARDS.vaults] || {}).some((a) => a != 0)
+                    Object.values(vaultRewards[cType.id as keyof typeof vaultRewards] || {}).some((a) => a != 0)
                 )
                 .map((cType) => {
                     const { symbol } =
                         tokenAssets[cType.id] ||
                         Object.values(tokenAssets).find(({ name }) => name.toLowerCase() === cType.id.toLowerCase()) ||
                         {}
-                    const rewards = REWARDS.vaults[symbol as keyof typeof REWARDS.vaults] || REWARDS.default
+                    const rewards = vaultRewards[cType.id as keyof typeof vaultRewards] || REWARDS.default
                     const apy = calculateAPY(parseFloat(cType.debtAmount) * prices.HAI, prices, rewards)
                     return {
                         pair: [symbol || 'HAI'],
@@ -98,7 +101,7 @@ export function useEarnStrategies() {
                     } as Strategy
                 }) || []
         )
-    }, [data?.collateralTypes, prices, list])
+    }, [data?.collateralTypes, prices, list, vaultRewards])
 
     const uniStrategies = useMemo(() => {
         if (!uniData?.liquidityPools.length) return []

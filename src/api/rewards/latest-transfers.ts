@@ -8,19 +8,16 @@ import {
     type RewardStream,
 } from '../../services/rewards/transferStreams'
 
-type Amounts = Record<RewardStream, string>
-type Snapshot = { block: number; hash: string; amounts: Amounts }
+type Grant = { stream: RewardStream; block: number; wei: string }
+type Snapshot = { block: number; hash: string; grants: Grant[] }
 
-// Finalized Optimism snapshot. The last nonzero HAI transfers through this block were in
-// 158515419 (haiVelo) and 158515653 (haiAero). Amounts are raw ERC-20 units.
-const initial: Snapshot = {
-    block: 160105570,
-    hash: '0x9a286d1dbf5b3278ab7b807145510b385515609ad11c5fa1d3b9b9a9ded0479c',
-    amounts: { haiVelo: '650114414330818402392', haiAero: '410976042145227628924' },
-}
-const cacheKey = 'op-hai-reward-transfers-v1'
+// daily-rewards freezes previous HAI entitlements at this Optimism block. Later
+// receipts of at least 1 HAI each vest over seven days at two seconds per block.
+export const FUNDING_CUTOVER = 160533783
+export const VESTING_BLOCKS = (7 * 86400) / 2
+const minimumFunding = utils.parseEther('1').toBigInt()
+const cacheKey = 'op-hai-funded-grants-v1'
 const windowSize = 5000
-const maxWindows = 32
 const topic = (address: string) => utils.hexZeroPad(address, 32)
 const veloTopic = topic(REWARD_DEPOSITERS.haiVelo)
 const aeroTopic = topic(REWARD_DEPOSITERS.haiAero)
@@ -30,34 +27,53 @@ const transferTopics = [
     topic(REWARD_DISTRIBUTOR),
 ]
 
-export function applyTransfers(amounts: Amounts, logs: providers.Log[]): Amounts {
-    const result = { ...amounts }
-    for (const log of logs.slice().sort((a, b) => a.blockNumber - b.blockNumber || a.logIndex - b.logIndex)) {
-        const value = BigInt(log.data)
-        if (value === BigInt(0) || log.removed) continue
+function readGrants(logs: providers.Log[]): Grant[] {
+    const seen = new Set<string>()
+    const grants: Grant[] = []
+    for (const log of logs) {
         const sender = log.topics[1]?.toLowerCase()
-        if (sender === veloTopic) result.haiVelo = value.toString()
-        if (sender === aeroTopic) result.haiAero = value.toString()
+        const stream = sender === veloTopic ? 'haiVelo' : sender === aeroTopic ? 'haiAero' : undefined
+        if (log.removed || !stream || BigInt(log.data) < minimumFunding) continue
+        const id = `${log.blockNumber}:${log.logIndex}`
+        if (seen.has(id)) continue
+        seen.add(id)
+        grants.push({ stream, block: log.blockNumber, wei: BigInt(log.data).toString() })
     }
-    return result
+    return grants
 }
 
-async function scan(provider: providers.Provider, start: number, end: number, amounts: Amounts): Promise<Amounts> {
-    for (let from = start; from <= end; from += 4 * windowSize) {
+export async function getFundedRewards(provider: providers.Provider, finalized: number, prior?: Snapshot) {
+    const firstBlock = Math.max(FUNDING_CUTOVER + 1, finalized - VESTING_BLOCKS + 1)
+    const usablePrior =
+        prior &&
+        prior.block >= firstBlock &&
+        prior.block <= finalized &&
+        (await provider.getBlock(prior.block))?.hash === prior.hash
+            ? prior
+            : undefined
+    const grants = usablePrior?.grants.filter((grant) => grant.block >= firstBlock) ?? []
+    const start = usablePrior ? usablePrior.block + 1 : firstBlock
+    // Each cold read needs at most one vesting period of logs, regardless of the age of the cache.
+    for (let from = start; from <= finalized; from += 4 * windowSize) {
         const reads: Array<Promise<providers.Log[]>> = []
-        for (let i = from; i <= end && reads.length < 4; i += windowSize) {
+        for (let i = from; i <= finalized && reads.length < 4; i += windowSize) {
             reads.push(
                 provider.getLogs({
                     address: OP_HAI,
                     topics: transferTopics,
                     fromBlock: i,
-                    toBlock: Math.min(i + windowSize - 1, end),
+                    toBlock: Math.min(i + windowSize - 1, finalized),
                 })
             )
         }
-        amounts = applyTransfers(amounts, (await Promise.all(reads)).flat())
+        grants.push(...readGrants((await Promise.all(reads)).flat()))
     }
-    return amounts
+    const totals = { haiAero: BigInt(0), haiVelo: BigInt(0) }
+    for (const grant of grants) {
+        // A receipt in the cutoff block itself begins contributing in the next interval.
+        if (grant.block < finalized) totals[grant.stream] += BigInt(grant.wei)
+    }
+    return { grants, totals }
 }
 
 export default async function handler(request: VercelRequest, response: VercelResponse) {
@@ -72,36 +88,21 @@ export default async function handler(request: VercelRequest, response: VercelRe
         if (!url) throw new Error('Missing Optimism RPC')
         const provider = new providers.StaticJsonRpcProvider({ url, timeout: 6000 }, 10)
         const cache = getCache()
-        const [cached, rawFinalized, latest] = await Promise.all([
+        const [cached, chainId, rawFinalized] = await Promise.all([
             cache.get(cacheKey),
+            provider.send('eth_chainId', []),
             provider.send('eth_getBlockByNumber', ['finalized', false]),
-            provider.getBlockNumber(),
         ])
-        const finalized = { number: Number(rawFinalized.number), hash: String(rawFinalized.hash) }
-        if (!Number.isSafeInteger(finalized.number) || finalized.number < initial.block || latest < finalized.number)
-            throw new Error('Invalid chain head')
-        let prior = (cached || initial) as Snapshot
-        if (prior.block > finalized.number || (await provider.getBlock(prior.block))?.hash !== prior.hash) {
-            prior = initial
-            if ((await provider.getBlock(initial.block))?.hash !== initial.hash) throw new Error('Invalid checkpoint')
+        const finalized = { number: Number(rawFinalized?.number), hash: rawFinalized?.hash }
+        if (Number(chainId) !== 10 || !finalized.hash || !Number.isSafeInteger(finalized.number)) {
+            throw new Error('Invalid finalized Optimism head')
         }
-        const end = Math.min(finalized.number, prior.block + windowSize * maxWindows)
-        const amounts = await scan(provider, prior.block + 1, end, prior.amounts)
-        if (end > prior.block) {
-            const block = end === finalized.number ? finalized : await provider.getBlock(end)
-            await cache.set(cacheKey, { block: end, hash: block.hash, amounts })
-        }
-        // Resume large backlogs from the saved finalized cursor. Never serve a partial scan as current.
-        if (end !== finalized.number || latest - end > windowSize * maxWindows) {
-            response.setHeader('Retry-After', '2')
-            return response.status(503).end()
-        }
-        // Scan unfinalized logs again on each cache refresh so a reorg cannot pollute the cursor.
-        const current = await scan(provider, end + 1, latest, amounts)
+        const { grants, totals } = await getFundedRewards(provider, finalized.number, cached as Snapshot | undefined)
+        await cache.set(cacheKey, { block: finalized.number, hash: finalized.hash, grants })
         response.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=60')
         return response.json({
-            haiVelo: utils.formatEther(current.haiVelo),
-            haiAero: utils.formatEther(current.haiAero),
+            haiVelo: utils.formatEther(totals.haiVelo),
+            haiAero: utils.formatEther(totals.haiAero),
         })
     } catch {
         return response.status(502).json({ error: 'Reward transfers are temporarily unavailable.' })

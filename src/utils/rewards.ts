@@ -1,75 +1,98 @@
-export const REWARDS = {
-    vaults: {
-        WETH: {
-            KITE: 0,
-            OP: 0,
-        },
-        WSTETH: {
-            KITE: 0,
-            OP: 0,
-        },
-        ALETH: {
-            KITE: 0,
-            OP: 0,
-        },
-        'YV-VELO-ALETH-WETH': {
-            KITE: 0,
-            OP: 0,
-        },
-        'YV-VELO-MSETH-WETH': {
-            KITE: 10,
-            OP: 0,
-        },
-        'MOO-VELO-BOLD-LUSD': {
-            KITE: 10,
-            OP: 0,
-        },
-        MSETH: {
-            KITE: 0,
-            OP: 0,
-        },
+// Optimism produces two-second blocks. This is the first block of the new
+// minter and LP windows in the production daily-rewards schedule.
+export const AERO_REWARDS_START_BLOCK = 160631012
+export const AERO_REWARDS_START_TIME = Date.parse('2026-12-10T00:00:01Z')
+export const AERO_LP_KITE_PER_DAY = 50
+export const aeroRewardsActive = (now = Date.now()) => now >= AERO_REWARDS_START_TIME
 
-        RETH: {
-            KITE: 0,
-            OP: 0,
-        },
-        OP: {
-            KITE: 0,
-            OP: 0,
-        },
-        TBTC: {
-            KITE: 0,
-            OP: 0,
-        },
-        SNX: {
-            KITE: 0,
-            OP: 0,
-        },
-        HAIVELO: {
-            KITE: 0,
-            OP: 0,
-        },
-        HAIVELOV2: {
-            KITE: 50,
-            OP: 0,
-        },
-        HAIAERO: {
-            KITE: 50,
-            OP: 0,
-        },
-        // Testnet
-        WBTC: {
-            KITE: 0,
-            OP: 0,
-        },
-        STN: {
-            KITE: 0,
-            OP: 0,
-        },
-        TTM: {
-            KITE: 0,
-            OP: 0,
-        },
+const previousVaultRates = {
+    WETH: {
+        KITE: 0,
+        OP: 0,
+    },
+    WSTETH: {
+        KITE: 0,
+        OP: 0,
+    },
+    ALETH: {
+        KITE: 0,
+        OP: 0,
+    },
+    'YV-VELO-ALETH-WETH': {
+        KITE: 0,
+        OP: 0,
+    },
+    'YV-VELO-MSETH-WETH': {
+        KITE: 10,
+        OP: 0,
+    },
+    'MOO-VELO-BOLD-LUSD': {
+        KITE: 10,
+        OP: 0,
+    },
+    MSETH: {
+        KITE: 0,
+        OP: 0,
+    },
+
+    RETH: {
+        KITE: 0,
+        OP: 0,
+    },
+    OP: {
+        KITE: 0,
+        OP: 0,
+    },
+    TBTC: {
+        KITE: 0,
+        OP: 0,
+    },
+    SNX: {
+        KITE: 0,
+        OP: 0,
+    },
+    HAIVELO: {
+        KITE: 0,
+        OP: 0,
+    },
+    HAIVELOV2: {
+        KITE: 50,
+        OP: 0,
+    },
+    HAIAERO: {
+        KITE: 50,
+        OP: 0,
+    },
+    HAIAEROV2: { KITE: 0, OP: 0 },
+    // Testnet
+    WBTC: {
+        KITE: 0,
+        OP: 0,
+    },
+    STN: {
+        KITE: 0,
+        OP: 0,
+    },
+    TTM: {
+        KITE: 0,
+        OP: 0,
+    },
+}
+
+const aeroVaultRates: typeof previousVaultRates = {
+    ...previousVaultRates,
+    HAIVELOV2: { KITE: 0, OP: 0 },
+    HAIAERO: { KITE: 0, OP: 0 },
+    'YV-VELO-MSETH-WETH': { KITE: 0, OP: 0 },
+    'MOO-VELO-BOLD-LUSD': { KITE: 0, OP: 0 },
+    HAIAEROV2: { KITE: 50, OP: 0 },
+}
+
+export const getVaultRewardRates = (active = aeroRewardsActive()) => (active ? aeroVaultRates : previousVaultRates)
+
+export const REWARDS = {
+    get vaults() {
+        return getVaultRewardRates()
     },
     uniswap: {
         ['0x146b020399769339509c98b7b353d19130c150ec'.toLowerCase()]: {
@@ -104,7 +127,8 @@ export const REWARDS = {
  * Staking rewards configuration for LP staking pools.
  * Maps pool namespace to daily reward amounts.
  */
-export const STAKING_REWARDS = {
+const previousStakingRates = {
+    'lp-hai-aero-aero': { KITE: 0, OP: 0 },
     // HAI/BOLD Curve LP Staking - 50 KITE per day
     'lp-hai-bold-curve': {
         KITE: 50,
@@ -116,7 +140,15 @@ export const STAKING_REWARDS = {
         OP: 0,
         HAI_SHARED: true, // Indicates HAI rewards are shared proportionally by TVL
     },
-} as const
+}
+
+const aeroStakingRates: typeof previousStakingRates = {
+    ...previousStakingRates,
+    'lp-hai-velo-velo': { ...previousStakingRates['lp-hai-velo-velo'], KITE: 0 },
+    'lp-hai-aero-aero': { KITE: AERO_LP_KITE_PER_DAY, OP: 0 },
+}
+
+export const getStakingRewards = (active = aeroRewardsActive()) => (active ? aeroStakingRates : previousStakingRates)
 
 // export const VELO_SUGAR_ADDRESS = '0xC8229d65581afE8f04344A6706FF45faECC426f9'
 export const VELO_SUGAR_ADDRESS = '0x3b919747b46b13cffd9f16629cff951c0b7ea1e2'

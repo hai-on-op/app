@@ -65,6 +65,7 @@ const minterVaultCollaterals = [
     'HAIVELO',
     'HAIVELOV2',
     'HAIAERO',
+    'HAIAEROV2',
     'ALETH',
     'YV-VELO-ALETH-WETH',
     'YV-VELO-MSETH-WETH',

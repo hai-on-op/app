@@ -17,7 +17,8 @@ import { useAnalytics } from '~/providers/AnalyticsProvider'
 import { useQuery } from '@apollo/client'
 import { ALL_COLLATERAL_TYPES_QUERY } from '~/utils/graphql/queries'
 import { useMinterVaults } from '~/hooks/useMinterVaults'
-import { REWARDS } from '~/utils/rewards'
+import { getVaultRewards } from '~/services/rewards/rewardCatalog'
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
 import {
     // calculateLPBoost,
     calculateHaiVeloBoost,
@@ -27,6 +28,7 @@ import {
 } from '~/services/boostService'
 
 export function useBoost() {
+    const aeroRewardsActive = useAeroRewardsActive()
     const { address } = useAccount()
     const addressLower = address?.toLowerCase()
     const { data: pool } = useLpPool()
@@ -45,6 +47,16 @@ export function useBoost() {
     const { data: minterVaultsData, loading: minterVaultsLoading } = useMinterVaults(address)
     const { data: collateralTypesData, loading: collateralTypesLoading } = useQuery<{ collateralTypes: any[] }>(
         ALL_COLLATERAL_TYPES_QUERY
+    )
+
+    // The v2 borrower campaign weights eligible debt independently of staked KITE.
+    const kiteBoostedCollaterals = useMemo(
+        () =>
+            collateralTypesData?.collateralTypes.filter(
+                ({ id }) =>
+                    id !== 'HAIAEROV2' && Object.values(getVaultRewards(id, aeroRewardsActive)).some((v) => v > 0)
+            ) || [],
+        [collateralTypesData, aeroRewardsActive]
     )
 
     const relevantStakingAddresses = useMemo(() => {
@@ -144,11 +156,6 @@ export function useBoost() {
             }
         }
 
-        // Filter to collateral types with minter rewards (same logic as useEarnStrategies)
-        const collateralsWithMinterRewards = collateralTypesData.collateralTypes.filter((cType) =>
-            Object.values(REWARDS.vaults[cType.id as keyof typeof REWARDS.vaults] || {}).some((a) => a != 0)
-        )
-
         let totalUserVaultMinted = 0
         let totalVaultMinted = 0
         let weightedBoostSum = 0
@@ -159,7 +166,7 @@ export function useBoost() {
         const userVaultBoostMap: Record<string, Record<string, number>> = {}
 
         // Calculate aggregated vault boost across all eligible collateral types
-        collateralsWithMinterRewards.forEach((cType) => {
+        kiteBoostedCollaterals.forEach((cType) => {
             const ctypeMinterData = minterVaultsData[cType.id]
             if (!ctypeMinterData) {
                 // Store default values for missing data
@@ -214,13 +221,12 @@ export function useBoost() {
                 0
             )
 
-            const rewards = REWARDS.vaults[cType.id as keyof typeof REWARDS.vaults] || REWARDS.default
+            const rewards = getVaultRewards(cType.id, aeroRewardsActive)
             const dailyKiteReward = rewards.KITE || 0
             const kitePrice = Number(veloPrices?.KITE?.raw || 0)
             const dailyKiteRewardUsd = dailyKiteReward * kitePrice
-            const baseAPR = totalBoostedValueParticipating
-                ? (dailyKiteRewardUsd / totalBoostedValueParticipating) * 365 * 100
-                : 0
+            const boostedDebtUsd = totalBoostedValueParticipating * haiPrice
+            const baseAPR = boostedDebtUsd > 0 ? (dailyKiteRewardUsd / boostedDebtUsd) * 365 * 100 : 0
             const myBoost = address ? vaultBoostMap[address.toLowerCase()] || 1 : 1
             const myValueParticipating = address
                 ? Number(ctypeMinterData?.userDebtMapping[address.toLowerCase()] || 0)
@@ -280,6 +286,8 @@ export function useBoost() {
             userVaultBoostMap,
         }
     }, [
+        aeroRewardsActive,
+        kiteBoostedCollaterals,
         minterVaultsData,
         collateralTypesData,
         minterVaultsLoading,
@@ -331,11 +339,7 @@ export function useBoost() {
 
             // Simulate vault boost for each collateral type
             if (minterVaultsData && collateralTypesData?.collateralTypes) {
-                const collateralsWithMinterRewards = collateralTypesData.collateralTypes.filter((cType) =>
-                    Object.values(REWARDS.vaults[cType.id as keyof typeof REWARDS.vaults] || {}).some((a) => a != 0)
-                )
-
-                collateralsWithMinterRewards.forEach((cType) => {
+                kiteBoostedCollaterals.forEach((cType) => {
                     const ctypeMinterData = minterVaultsData[cType.id]
                     if (!ctypeMinterData) return
 
@@ -377,6 +381,7 @@ export function useBoost() {
         },
         [
             haiVeloPositionValue,
+            kiteBoostedCollaterals,
             minterVaultsData,
             collateralTypesData,
             address,

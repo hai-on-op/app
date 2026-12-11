@@ -28,14 +28,14 @@ const platformMap: Record<
     },
 }
 
-type Props = Pick<Strategy, 'earnPlatform' | 'earnLink'>
-export function StrategyTableButton({ earnPlatform, earnLink = '/vaults' }: Props) {
+type Props = Pick<Strategy, 'earnPlatform' | 'earnLink' | 'actionLabel'>
+export function StrategyTableButton({ earnPlatform, earnLink = '/vaults', actionLabel = 'Earn on' }: Props) {
     const { logo, size } = platformMap[earnPlatform || 'hai']
 
     return (
         <Link href={earnLink} $justify="flex-start" $textDecoration="none">
             <EarnButton as="div" $width="100%" $justify="space-between" $align="center">
-                <CenteredFlex $gap={4}>Earn on</CenteredFlex>
+                <CenteredFlex $gap={4}>{actionLabel}</CenteredFlex>
                 <Flex $justify="flex-start" $align="center" $gap={earnPlatform === 'uniswap' ? 4 : 12}>
                     {logo ? (
                         <img src={logo} alt="" width={size} height={size} />

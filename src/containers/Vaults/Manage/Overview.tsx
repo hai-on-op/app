@@ -16,6 +16,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight } from 'react-feather'
 import { useAccount } from 'wagmi'
 import { useHaiVeloData } from '~/hooks/useHaiVeloData'
 import { calculateHaiVeloBoost } from '~/services/boostService'
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
 import { getVaultRewards } from '~/services/rewards/rewardCatalog'
 import { useStakeStats } from '~/hooks/staking/useStakeStats'
 import { useStakingUsersByIds } from '~/hooks/staking/useStakingUsersByIds'
@@ -49,7 +50,8 @@ export function Overview({ isHAIVELO }: { isHAIVELO: boolean }) {
     // --- Generalized boost logic for all boostable vaults ---
     const { individualVaultBoosts, hvBoost } = useBoost()
     const boostData = individualVaultBoosts[collateral.name]
-    const rewards = getVaultRewards(collateral.name)
+    const active = useAeroRewardsActive()
+    const rewards = getVaultRewards(collateral.name, active)
     const isBoostable = Object.values(rewards).some((v) => v > 0)
 
     // Calculate stKITE share for all boostable vaults

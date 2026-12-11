@@ -23,7 +23,8 @@ import { OverviewProgressStat, OverviewStat } from './OverviewStat'
 import { useAccount } from 'wagmi'
 import { ExternalLink } from 'react-feather'
 import { TOKEN_LOGOS } from '~/utils/tokens'
-import { STAKING_REWARDS } from '~/utils/rewards'
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
+import { getStakingRewards } from '~/utils/rewards'
 import type { TokenKey } from '~/types'
 import type { StakingConfig } from '~/types/stakingConfig'
 
@@ -40,6 +41,7 @@ type OverviewProps = {
 }
 
 export function Overview({ simulation, config }: OverviewProps) {
+    const stakingRewards = getStakingRewards(useAeroRewardsActive())
     const { stakingAmount, unstakingAmount } = simulation
     const { address } = useAccount()
     // const useNew = true
@@ -130,7 +132,7 @@ export function Overview({ simulation, config }: OverviewProps) {
     const isCurveLp = config?.tvl?.source === 'curve'
     const isVelodromeLp = config?.tvl?.source === 'velodrome'
     const isLpPool = isCurveLp || isVelodromeLp
-    const dailyKiteReward = config ? STAKING_REWARDS[config.namespace as keyof typeof STAKING_REWARDS]?.KITE ?? 0 : 0
+    const dailyKiteReward = config ? stakingRewards[config.namespace as keyof typeof stakingRewards]?.KITE ?? 0 : 0
     const showLpTvl = Boolean(config?.tvl)
     const lpTvlLabel = config?.tvl?.label || (config?.tvl?.source === 'curve' ? 'Curve LP TVL' : 'haiVELO/VELO LP TVL')
 

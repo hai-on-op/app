@@ -5,6 +5,7 @@ import { usePublicProvider, useEthersSigner } from '~/hooks'
 import { getTotalStaked } from '~/services/stakingService'
 import { getApy, getUserRewards } from '~/services/rewards/stakingRewardsService'
 import { getDistributorTimer, getUserIncentives } from '~/services/rewards/incentivesDistributorService'
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
 import { getVaultSchedule, computeVaultApr } from '~/services/rewards/vaultRewardsService'
 import { computeHaiVeloBoostApr, computeVaultBoostApr } from '~/services/rewards/boostService'
 import type {
@@ -47,6 +48,7 @@ type RewardsContextValue = {
 const RewardsContext = createContext<RewardsContextValue | undefined>(undefined)
 
 export function RewardsProvider({ children }: { children: React.ReactNode }) {
+    const active = useAeroRewardsActive()
     const { address } = useAccount()
     const { chain } = useNetwork()
     const chainId = chain?.id || 10
@@ -142,7 +144,7 @@ export function RewardsProvider({ children }: { children: React.ReactNode }) {
                 },
             },
             vaults: {
-                getSchedule: (symbol: string) => getVaultSchedule(symbol),
+                getSchedule: (symbol: string) => getVaultSchedule(symbol, active),
                 computeApr: ({ schedule, totalBoostedValueUsd }) => computeVaultApr({ schedule, totalBoostedValueUsd }),
             },
             boosts: {
@@ -151,6 +153,7 @@ export function RewardsProvider({ children }: { children: React.ReactNode }) {
             },
         }
     }, [
+        active,
         apyQuery.data,
         apyQuery.isLoading,
         tvlQuery.data,

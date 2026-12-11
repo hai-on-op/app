@@ -23,7 +23,8 @@ import { useStakeStats } from '~/hooks/staking/useStakeStats'
 import { useLpTvl } from '~/hooks/staking/useLpTvl'
 import { useLpStakingApr } from '~/hooks/staking/useLpStakingApr'
 import { SYSTEMSTATE_QUERY, ALL_COLLATERAL_TYPES_QUERY } from '~/utils/graphql/queries'
-import { REWARDS, STAKING_REWARDS } from '~/utils/rewards'
+import { useAeroRewardsActive } from '~/hooks/useAeroRewardsActive'
+import { getVaultRewardRates, getStakingRewards } from '~/utils/rewards'
 import { buildStakingService } from '~/services/stakingService'
 import { haiBoldCurveLpConfig } from '~/staking/configs/haiBoldCurveLp'
 import { haiVeloVeloLpConfig } from '~/staking/configs/haiVeloVeloLp'
@@ -44,6 +45,9 @@ const OP_TOKEN_ADDRESS = import.meta.env.VITE_OP_ADDRESS as string
  * This is the bridge between React hooks and the pure orchestrator function.
  */
 export function useAprEngine(): AprContextValue {
+    const active = useAeroRewardsActive()
+    const vaultRewards = getVaultRewardRates(active)
+    const stakingRewards = getStakingRewards(active)
     const { address } = useAccount()
 
     // ==================== DATA SOURCES ====================
@@ -148,7 +152,7 @@ export function useAprEngine(): AprContextValue {
     const haiVeloVeloLpAprData = useLpStakingApr(haiVeloVeloLpConfig)
 
     // Underlying collateral APR for all vault collateral types (Lido, Beefy, Yearn, etc.)
-    const vaultCollateralTypes = useMemo(() => Object.keys(REWARDS.vaults), [])
+    const vaultCollateralTypes = useMemo(() => Object.keys(vaultRewards), [vaultRewards])
     const { aprs: underlyingAprMap } = useMultipleUnderlyingAPR({
         collateralTypes: vaultCollateralTypes,
     })
@@ -202,8 +206,8 @@ export function useAprEngine(): AprContextValue {
         const haiAeroPrice = haiAeroData?.currentPrice?.value || aeroPriceUsd || 0
 
         // LP staking rewards config
-        const haiBoldRewards = STAKING_REWARDS['lp-hai-bold-curve']
-        const haiVeloVeloRewards = STAKING_REWARDS['lp-hai-velo-velo']
+        const haiBoldRewards = stakingRewards['lp-hai-bold-curve']
+        const haiVeloVeloRewards = stakingRewards['lp-hai-velo-velo']
 
         const inputs: AprInputs = {
             prices: {
@@ -260,7 +264,7 @@ export function useAprEngine(): AprContextValue {
             },
 
             minterVaults: minterVaultsData || {},
-            vaultRewards: REWARDS.vaults as Record<string, { KITE: number; OP: number }>,
+            vaultRewards,
 
             underlyingAprs: underlyingAprMap || {},
             stabilityFees,
@@ -277,6 +281,8 @@ export function useAprEngine(): AprContextValue {
 
         return computeAllAprs(inputs)
     }, [
+        vaultRewards,
+        stakingRewards,
         loading,
         velodromePricesData,
         haiMarketPriceUsd,
