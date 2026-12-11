@@ -1,11 +1,16 @@
 import { type EasyPeasyConfig, type Store, createStore } from 'easy-peasy'
 import type { JsonRpcSigner, TransactionResponse } from '@ethersproject/providers'
 import { vi } from 'vitest'
+import type { IFetchVaultsPayload } from '~/types/vaults'
+import { fetchUserVaults } from '~/services/vaults'
+import { connectWalletModel } from './connectWalletModel'
 import { handleDepositAndBorrow } from '~/services/blockchain'
 import { DEFAULT_VAULT_DATA, NETWORK_ID } from '~/utils'
 import { type VaultModel, vaultModel } from './vaultModel'
 import { transactionsModel } from './transactionsModel'
 import { popupsModel } from './popupsModel'
+
+vi.mock('~/services/vaults', () => ({ fetchUserVaults: vi.fn(), fetchLiquidationData: vi.fn() }))
 
 vi.mock('~/services/blockchain', () => ({
     handleDepositAndBorrow: vi.fn(),
@@ -91,6 +96,44 @@ describe('vault model', () => {
         expect(appStore.getState().popupsModel.waitingPayload.hash).toBe(tx.hash)
         expect(submitted.wait).not.toHaveBeenCalled()
     })
+    it('keeps the newer wallet’s verified empty list when an earlier read finishes late', async () => {
+        const app = createStore({ vaultModel, connectWalletModel })
+        const earlier = { availableHAI: '0', userVaults: listMock, liquidationData: liquidationDataMock }
+        let release!: (value: typeof earlier) => void
+        vi.mocked(fetchUserVaults)
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    release = resolve
+                })
+            )
+            .mockResolvedValueOnce({ ...earlier, userVaults: [] })
+        const getBlockNumber = vi.fn().mockResolvedValue(101)
+        const payload = {
+            geb: { provider: { getBlockNumber } },
+            chainId: NETWORK_ID,
+            tokensData: {},
+            recordReadBlock: true,
+        } as unknown as Omit<IFetchVaultsPayload, 'address'>
+        const actions = app.getActions().vaultModel
+        const slow = actions.fetchUserVaults({ ...payload, address: '0xAA' })
+        await actions.fetchUserVaults({ ...payload, address: '0xBB' })
+        expect(app.getState().vaultModel.listSource).toEqual({ owner: '0xbb', block: 101 })
+        release(earlier)
+        await slow
+        expect(app.getState().vaultModel).toMatchObject({ list: [], listSource: { owner: '0xbb', block: 101 } })
+        const cancelled = new AbortController()
+        cancelled.abort()
+        await actions.fetchUserVaults({ ...payload, address: '0xAA', signal: cancelled.signal })
+        expect(app.getState().vaultModel.listSource?.owner).toBe('0xbb')
+        expect(fetchUserVaults).toHaveBeenCalledTimes(2)
+        expect(getBlockNumber).toHaveBeenCalledTimes(2)
+        expect(getBlockNumber.mock.invocationCallOrder[0]).toBeLessThan(
+            vi.mocked(fetchUserVaults).mock.invocationCallOrder[0]
+        )
+        actions.selectListOwner({ owner: undefined })
+        expect(app.getState().vaultModel.listSource).toBeUndefined()
+    })
+
     describe('setLiquidationData', () => {
         it('sets Liquidation Data', () => {
             store.getActions().setLiquidationData(liquidationDataMock)

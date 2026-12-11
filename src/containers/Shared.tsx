@@ -229,20 +229,24 @@ export function Shared({ children }: Props) {
         })
     }, [vaultActions, publicGeb, needsMarketData])
 
+    const vaultReader = isEarnRoute ? publicGeb : chain?.id === NETWORK_ID && signer ? geb : undefined
+    const updateVaultWalletState = chain?.id === NETWORK_ID
     useEffect(() => {
-        if (!preloadOwnerVaults || !account || !signer || !geb || chain?.id !== NETWORK_ID) return
+        if (!preloadOwnerVaults || !account || !vaultReader) return
 
         const controller = new AbortController()
 
         vaultActions.fetchUserVaults({
             address: account,
-            geb,
-            tokensData: geb.tokenList,
+            geb: vaultReader,
+            tokensData: vaultReader.tokenList,
             chainId: NETWORK_ID,
+            recordReadBlock: isEarnRoute,
+            updateWalletState: updateVaultWalletState,
             signal: controller.signal,
         })
         return () => controller.abort()
-    }, [account, signer, geb, chain?.id, vaultActions, preloadOwnerVaults])
+    }, [account, vaultReader, vaultActions, preloadOwnerVaults, isEarnRoute, updateVaultWalletState])
 
     useEffect(() => {
         const video = splashVideo.current
@@ -336,7 +340,7 @@ export function Shared({ children }: Props) {
 
     useEffect(() => {
         if (previousAccount && previousAccount !== account) {
-            vaultActions.setList([])
+            vaultActions.selectListOwner({ owner: account?.toLowerCase() })
             vaultActions.setSingleVault(undefined)
         }
     }, [account, previousAccount, vaultActions])

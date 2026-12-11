@@ -12,6 +12,8 @@ const oldMarkets = [
     { id: 'HAIVELOV2', debtAmount: '200', debtCeiling: '500', accumulatedRate: '1' },
 ]
 const markets = {
+    ownerVaultsLoaded: true,
+    ownerVaultsBlock: undefined as number | undefined,
     minterVaultsData: undefined as { HAIAEROV2: { borrowerSnapshot: BorrowerSnapshot } } | undefined,
     collateralTypesData: { collateralTypes: oldMarkets },
     strategyData: {
@@ -74,6 +76,8 @@ vi.mock('./useUnderlyingAPR', () => ({ useUnderlyingAPRWithStrategyData: () => (
 describe('Earn collateral discovery', () => {
     beforeEach(() => {
         wallet = '0x0000000000000000000000000000000000000001'
+        markets.ownerVaultsLoaded = true
+        markets.ownerVaultsBlock = undefined
         markets.minterVaultsData = undefined
         lpBoosts.haiAero = undefined
         lpBoosts.haiBold = undefined
@@ -216,7 +220,7 @@ describe('Earn collateral discovery', () => {
         kitePrice = '2'
         const owner = wallet!
         markets.minterVaultsData = {
-            HAIAEROV2: { borrowerSnapshot: { totalDebt: 1000, walletDebts: { [owner]: 1000 } } },
+            HAIAEROV2: { borrowerSnapshot: { blockNumber: 10, totalDebt: 1000, walletDebts: { [owner]: 1000 } } },
         }
         markets.userPositionsList = [{ collateralName: 'HAIAEROV2', totalDebt: '1000' }]
         const { result, rerender } = renderHook(() => useEarnStrategies())
@@ -234,6 +238,86 @@ describe('Earn collateral discovery', () => {
         expect(row()?.boostAPR).toBeUndefined()
         expect(row()?.userPosition).toBe(0)
         expect(result.current.totalBoostablePosition).toBe(0)
+    })
+
+    it('shows a newly borrowed position while indexing and recomputes both wallets when the pool changes', () => {
+        campaignStarted = true
+        kitePrice = '1'
+        const first = wallet!
+        const second = '0x0000000000000000000000000000000000000002'
+        markets.minterVaultsData = {
+            HAIAEROV2: {
+                borrowerSnapshot: {
+                    blockNumber: 20,
+                    totalDebt: 160,
+                    walletDebts: { [first]: 160 },
+                },
+            },
+        }
+        markets.ownerVaultsBlock = 21
+        markets.userPositionsList = [{ collateralName: 'HAIAEROV2', totalDebt: '150' }]
+        wallet = second
+        const { result, rerender } = renderHook(() => useEarnStrategies())
+        const borrow = () => result.current.rows.find((row) => row.collateral === 'HAIAEROV2')
+        act(() => result.current.setFilterEmpty(true))
+        expect(borrow()).toMatchObject({ userPosition: 150, hasPosition: true, earnLink: '/vaults?tab=user' })
+        expect(borrow()?.boostAPR).toBeUndefined()
+
+        // The chain total can be verified before the index supplies the new vault's handler.
+        markets.minterVaultsData = { HAIAEROV2: { borrowerSnapshot: { blockNumber: 21, totalDebt: 310 } } }
+        rerender()
+        expect(borrow()).toMatchObject({ tvl: 310, userPosition: 150 })
+        expect(borrow()?.boostAPR).toBeUndefined()
+
+        markets.minterVaultsData = {
+            HAIAEROV2: {
+                borrowerSnapshot: {
+                    blockNumber: 22,
+                    totalDebt: 310,
+                    walletDebts: { [first]: 160, [second]: 150 },
+                },
+            },
+        }
+        rerender()
+        expect(borrow()?.boostAPR?.myBoost).toBeCloseTo(1 + 150 / 310)
+        wallet = first
+        markets.ownerVaultsLoaded = false
+        markets.userPositionsList = []
+        rerender()
+        expect(borrow()?.userPosition).toBe(160)
+        expect(borrow()?.boostAPR?.myBoost).toBeCloseTo(1 + 160 / 310)
+    })
+
+    it('shows no debt after a repayment and ignores an older owner read when the borrower map has advanced', () => {
+        campaignStarted = true
+        markets.ownerVaultsBlock = 25
+        markets.userPositionsList = [{ collateralName: 'HAIAEROV2', totalDebt: '0' }]
+        markets.minterVaultsData = {
+            HAIAEROV2: {
+                borrowerSnapshot: {
+                    blockNumber: 24,
+                    totalDebt: 310,
+                    walletDebts: { [wallet!]: 150, other: 160 },
+                },
+            },
+        }
+        const { result, rerender } = renderHook(() => useEarnStrategies())
+        const borrow = () => result.current.rows.find((row) => row.collateral === 'HAIAEROV2')
+        expect(borrow()?.userPosition).toBe(0)
+        expect(borrow()?.boostAPR).toBeUndefined()
+        markets.userPositionsList = [{ collateralName: 'HAIAEROV2', totalDebt: '150' }]
+        markets.minterVaultsData = {
+            HAIAEROV2: {
+                borrowerSnapshot: {
+                    blockNumber: 26,
+                    totalDebt: 160,
+                    walletDebts: { other: 160 },
+                },
+            },
+        }
+        rerender()
+        expect(borrow()?.userPosition).toBe(0)
+        expect(borrow()?.boostAPR).toBeUndefined()
     })
 
     it('shows priced Base LP with wallet-specific APR and excludes pool-only estimates from the portfolio', () => {

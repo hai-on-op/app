@@ -42,7 +42,7 @@ export function getHaiAeroBorrowApr(
     walletDebt?: number
 ): { baseApr: number; boost: BoostData | null } | undefined {
     if (
-        !snapshot ||
+        !snapshot?.walletDebts ||
         ![snapshot.totalDebt, dailyKite, kiteUsd, haiUsd].every((value) => Number.isFinite(value) && value > 0)
     )
         return undefined
@@ -111,7 +111,7 @@ export function calculateVaultBorrowApr(input: VaultBorrowInput): VaultBorrowRes
         const accruedRate = Number.isFinite(rate) && rate > 0 ? rate : 0
         const totalDebt = snapshot?.totalDebt ?? debt * accruedRate
         const walletDebt =
-            snapshot && userAddress
+            snapshot?.walletDebts && userAddress
                 ? snapshot.walletDebts[userAddress.toLowerCase()] ?? 0
                 : userPositionDebt * accruedRate
         const estimate = getHaiAeroBorrowApr(snapshot, dailyKiteReward, kitePrice, haiPrice, userAddress)

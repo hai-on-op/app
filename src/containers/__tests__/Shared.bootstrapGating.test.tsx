@@ -191,7 +191,7 @@ const baseActions = {
     vaultModel: {
         fetchLiquidationData: vi.fn(),
         fetchUserVaults: vi.fn(),
-        setList: vi.fn(),
+        selectListOwner: vi.fn(),
         setSingleVault: vi.fn(),
     },
     auctionModel: {
@@ -304,6 +304,24 @@ describe('Shared bootstrap gating', () => {
         expect(baseActions.connectWalletModel.setProtAllowance).not.toHaveBeenCalled()
     })
 
+    it('loads Earn vaults from the protocol chain when the wallet is on Base', async () => {
+        const opDeployment = { tokenList }
+        useNetworkMock.mockReturnValue({ chain: { id: 8453 } })
+        useEthersSignerMock.mockReturnValue(undefined)
+        usePublicGebMock.mockReturnValue(opDeployment)
+        const view = renderShared('/earn')
+        const request = baseActions.vaultModel.fetchUserVaults.mock.calls[0][0]
+        expect(request).toMatchObject({
+            address: baseState.connectWalletModel.balanceOwner,
+            geb: opDeployment,
+            chainId: NETWORK_ID,
+            recordReadBlock: true,
+            updateWalletState: false,
+        })
+        view.unmount()
+        expect(request.signal.aborted).toBe(true)
+    })
+
     it.each(['/vaults', '/vaults/open?collateral=HAIAERO'])('lets %s load its own vaults', async (path) => {
         renderShared(path)
 
@@ -409,7 +427,7 @@ describe('Shared bootstrap gating', () => {
         usePreviousMock.mockReturnValue(nextAccount)
         await act(async () => view.rerender(sharedTree('/haiAERO')))
 
-        expect(baseActions.vaultModel.setList).toHaveBeenCalledWith([])
+        expect(baseActions.vaultModel.selectListOwner).toHaveBeenCalledWith({ owner: nextAccount })
         expect(baseActions.vaultModel.setSingleVault).toHaveBeenCalledWith(undefined)
         expect(getProxyAddressMock).toHaveBeenLastCalledWith(nextAccount)
         expect(getProxyAddressMock).toHaveBeenCalledTimes(2)
