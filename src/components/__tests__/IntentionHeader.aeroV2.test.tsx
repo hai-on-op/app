@@ -71,6 +71,13 @@ describe('haiAERO v2 page header', () => {
         }
     )
 
+    it('selects the Base LP staking action without showing Optimism staking statistics', () => {
+        renderRoute('/stake/hai-aero-aero-lp')
+        expect(screen.getByLabelText('Selected action').textContent).toBe('Stake haiAERO/AERO LP')
+        expect(screen.getByText(/Stake haiAERO\/AERO LP tokens on Base/)).toBeTruthy()
+        expect(screen.queryByText('Stake statistics')).toBeNull()
+    })
+
     it('restores the legacy header when navigating back from migration', () => {
         const history = renderRoute('/haiVELO')
         expect(screen.getByText('Legacy haiVELO APR and TVL')).toBeTruthy()

@@ -6,7 +6,7 @@ export const ERC20_ABI = [
     'function allowance(address,address) view returns (uint256)',
     'function approve(address,uint256) returns (bool)',
     'event Approval(address indexed owner,address indexed spender,uint256 value)',
-]
+] as const
 
 export const SAERO_ABI = [
     'function balanceOf(address) view returns (uint256)',

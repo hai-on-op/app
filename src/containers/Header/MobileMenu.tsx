@@ -22,6 +22,7 @@ import styled from 'styled-components'
 import { CenteredFlex, Flex, HaiButton, Popout, Text } from '~/styles'
 import { Hamburger } from '~/components/Icons/Hamburger'
 import { LazyConnectButton } from '~/components/LazyConnectButton'
+import { HAI_AERO_LP_STAKE_PATH } from '~/staking/configs/haiAeroAeroLp'
 import { BrandedDropdown } from '~/components/BrandedDropdown'
 import {
     BarChart,
@@ -145,6 +146,13 @@ export function MobileMenu({ active, setActive, showWrapEth }: MobileMenuProps) 
                                         active={location.pathname === '/stake/hai-velo-velo-lp'}
                                     >
                                         haiVELO/VELO
+                                    </BrandedDropdown.Item>
+                                    <BrandedDropdown.Item
+                                        href={HAI_AERO_LP_STAKE_PATH}
+                                        icon={<Lock size={18} />}
+                                        active={location.pathname === HAI_AERO_LP_STAKE_PATH}
+                                    >
+                                        haiAERO/AERO LP
                                     </BrandedDropdown.Item>
                                     <BrandedDropdown.Item
                                         href="/stake/hai-bold-curve-lp"
